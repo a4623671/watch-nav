@@ -3,7 +3,7 @@ import json, time, urllib.request, urllib.error, collections
 P = {
  'taipei_main': (25.0478,121.5170), 'tamsui': (25.1677,121.4450), 'bitan': (24.9578,121.5370), 'dahu_park': (25.0838,121.6022),
  'keelung': (25.1319,121.7387), 'taoyuan': (24.9892,121.3137), 'taichung': (24.1369,120.6850), 'changhua': (24.0817,120.5385),
- 'kaohsiung': (22.6394,120.3025), 'tainan': (22.9971,120.2126), 'banqiao': (25.0143,121.4637), 'hsinchu': (24.8016,120.9717)}
+ 'kaohsiung': (22.6394,120.3025), 'tainan': (22.9971,120.2126), 'banqiao': (25.0143,121.4637), 'sanchong': (25.0556,121.4843), 'cks_hall': (25.0347,121.5218), 'qingshui': (24.2640,120.5690), 'hsinchu': (24.8016,120.9717)}
 PAIRS = [('taipei_main','tamsui'),('bitan','dahu_park'),('taipei_main','keelung'),('taipei_main','taoyuan'),('taichung','changhua'),('kaohsiung','tainan'),('banqiao','dahu_park')]
 H = {'User-Agent':'WatchNav/1.1 (personal Amazfit navigation app)','X-Client-Id':'github.com/a4623671/watch-nav','Content-Type':'application/json'}
 def ask(path, body):
@@ -15,6 +15,21 @@ def ask(path, body):
         return {'http': e.code, 'body': e.read().decode()[:300]}
 def route(a, b, costing, opts, extra={}):
     return ask('route', {'locations':[{'lat':P[a][0],'lon':P[a][1]},{'lat':P[b][0],'lon':P[b][1]}],'costing':costing,'costing_options':{costing:opts},'directions_type':'maneuvers',**extra})
+def decode(s):
+    pts=[]; i=la=lo=0
+    while i < len(s):
+        v=[]
+        for _ in range(2):
+            sh=x=0
+            while True:
+                c=ord(s[i])-63; i+=1; x|=(c&31)<<sh; sh+=5
+                if c<32: break
+            v.append(~(x>>1) if x&1 else x>>1)
+        la+=v[0]; lo+=v[1]; pts.append((la/1e6,lo/1e6))
+    return pts
+def walk(shape, costing, match='edge_walk'):
+    return ask('trace_attributes', {'encoded_polyline':shape,'shape_match':match,'costing':costing,
+      'filters':{'attributes':['edge.road_class','edge.names','edge.use','edge.length','edge.way_id','edge.begin_shape_index','edge.end_shape_index'],'action':'include'}})
 def edges(r, costing):
     t = ask('trace_attributes', {'encoded_polyline':r['trip']['legs'][0]['shape'],'shape_match':'edge_walk','costing':costing,
       'filters':{'attributes':['edge.road_class','edge.names','edge.use','edge.length','edge.way_id','edge.begin_shape_index','edge.end_shape_index'],'action':'include'}})
@@ -30,45 +45,51 @@ def report(tag, r, costing):
     print('  ', tag, 'km', round(s['length'],1), 'min', round(s['time']/60), 'highway', s.get('has_highway'), {k: round(v,2) for k,v in km.items()})
     for k, v in names.most_common(8): print('       !', k, round(v,2))
     return es
-ways = set()
-print(ask('status', {'verbose': False}))
-for a, b in PAIRS:
-    print(a, '->', b)
-    report('auto', route(a,b,'auto',{}), 'auto')
-    report('scooter', route(a,b,'motor_scooter',{'top_speed':60}), 'motor_scooter')
-    r = route(a,b,'motorcycle',{'use_highways':0,'use_tolls':0,'use_trails':0,'top_speed':60}); es = report('mc0', r, 'motorcycle')
-    report('mc-hard', route(a,b,'motorcycle',{'use_highways':0,'use_tolls':0,'exclude_highways':True}), 'motorcycle')
-    bad = [e for e in es if e.get('road_class') in ('motorway','trunk')]
-    for turn in range(3):
-        if not bad or 'trip' not in r: break
-        s = r['trip']['legs'][0]['shape']
-        pts=[]; i=la=lo=0
-        while i < len(s):
-            v=[]
-            for _ in range(2):
-                sh=x=0
-                while True:
-                    c=ord(s[i])-63; i+=1; x|=(c&31)<<sh; sh+=5
-                    if c<32: break
-                v.append(~(x>>1) if x&1 else x>>1)
-            la+=v[0]; lo+=v[1]; pts.append((la/1e6,lo/1e6))
-        if turn == 0: ex = []
-        for e in bad[:45]:
-            m = pts[(e['begin_shape_index']+e['end_shape_index'])//2]
-            ex.append({'lat':m[0],'lon':m[1],'search_filter':{'min_road_class':'trunk'}})
-        r = route(a,b,'motorcycle',{'use_highways':0,'use_tolls':0,'use_trails':0,'top_speed':60},{'exclude_locations':ex[-50:]})
-        es = report('mc-excl%d'%(turn+1), r, 'motorcycle')
-        bad = [e for e in es if e.get('road_class') in ('motorway','trunk')]
-    W = {e['way_id']: e['length'] for e in es if 'way_id' in e}
-    ids = list(W); tags = {}
+
+def osm(es):
+    ids = sorted({e['way_id'] for e in es}); tags = {}
     for k in range(0, len(ids), 200):
         q = urllib.request.Request('https://api.openstreetmap.org/api/0.6/ways.json?ways='+','.join(map(str,ids[k:k+200])), headers={'User-Agent':H['User-Agent']})
-        try:
-            for w in json.load(urllib.request.urlopen(q, timeout=30))['elements']: tags[w['id']] = w.get('tags', {})
-        except Exception as x: print('   osm', x)
-    n = 0
-    for i, t in tags.items():
-        hit = {k: v for k, v in t.items() if k.startswith(('motorcycle','moped','motorroad','motor_vehicle')) or (k=='highway' and v.startswith(('motorway','trunk')))}
-        if hit: print('      osm', t.get('name'), t.get('ref'), t.get('highway'), hit, W.get(i)); n += 1
-        if n > 25: break
-    print('   ways checked', len(tags))
+        for w in json.load(urllib.request.urlopen(q, timeout=30))['elements']: tags[w['id']] = w.get('tags', {})
+    out = []
+    for e in es:
+        t = tags.get(e['way_id'], {})
+        why = [k+'='+t[k] for k in ('moped','motorcycle','motor_vehicle','access','vehicle') if t.get(k) in ('no','private')]
+        if '<= 250' in t.get('motorcycle:conditional','') and t['motorcycle:conditional'].startswith('no'): why.append('cond')
+        if t.get('highway','').startswith(('motorway','trunk')): why.append(t['highway'])
+        if t.get('motorroad') == 'yes': why.append('motorroad')
+        if why: out.append((t.get('name'), t.get('highway'), why, round(e['length'],2)))
+    return out
+MC = {'use_highways':0,'use_tolls':0,'use_trails':0}
+SC = {'top_speed':45}
+def line(tag, r):
+    s = r['trip']['summary']; return f"  {tag} {s['length']:.1f} km {s['time']/60:.0f} min"
+for a, b in [('taipei_main','tamsui'),('bitan','dahu_park'),('taipei_main','keelung'),('banqiao','dahu_park'),('sanchong','cks_hall'),('taichung','changhua'),('taichung','qingshui')]:
+    print(a, '->', b)
+    # plan S: scooter rules first, leave out 國道/快速道路 found on the way
+    ex = []
+    for n in range(4):
+        r = route(a,b,'motor_scooter',SC,{'exclude_locations':ex} if ex else {})
+        if 'trip' not in r: print('   S', n, r); break
+        sh = r['trip']['legs'][0]['shape']; t = walk(sh,'motor_scooter'); es = t.get('edges', [])
+        bad = [e for e in es if e['road_class'] in ('motorway','trunk')]
+        print(line('S%d'%n, r), 'trunk km', round(sum(e['length'] for e in bad),2), 'of', len(bad), set('/'.join(e.get('names',[])) for e in bad))
+        if not bad: break
+        p = decode(sh); ex = (ex + [dict(zip(('lat','lon'), p[(e['begin_shape_index']+e['end_shape_index'])//2]), search_filter={'min_road_class':'trunk'}) for e in bad])[:50]
+    if 'trip' in r and es:
+        t = walk(sh,'motorcycle'); print('     walk as motorcycle:', 'ok' if 'edges' in t else str(t)[:200]); print('     osm says', osm(es)[:12])
+    # plan M: motorcycle rules first, leave out what small scooters may not use
+    ex = []
+    for n in range(4):
+        r = route(a,b,'motorcycle',MC,{'exclude_locations':ex} if ex else {})
+        if 'trip' not in r: print('   M', n, r); break
+        sh = r['trip']['legs'][0]['shape']; es = walk(sh,'motorcycle').get('edges', [])
+        t = walk(sh,'motor_scooter')
+        print(line('M%d'%n, r), 'walk as scooter:', 'ok' if 'edges' in t else str(t)[:160])
+        if 'edges' in t: break
+        m = walk(sh,'motor_scooter','map_snap').get('edges', []); ids = {e['way_id'] for e in m}
+        bad = [e for e in es if e['way_id'] not in ids]
+        print('       not for scooters:', set('/'.join(e.get('names',['?'])) for e in bad))
+        if not bad: break
+        p = decode(sh); ex = (ex + [dict(zip(('lat','lon'), p[(e['begin_shape_index']+e['end_shape_index'])//2])) for e in bad])[:50]
+    if 'trip' in r and es: print('     osm says', osm(es)[:12])
