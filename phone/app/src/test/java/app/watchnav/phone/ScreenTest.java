@@ -11,6 +11,7 @@ import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
+import app.watchnav.R;
 import app.watchnav.core.LocalServer;
 import app.watchnav.core.Place;
 import java.io.File;
@@ -55,7 +56,7 @@ public class ScreenTest {
         View page = scroll.getChildAt(0);
         Bitmap b = Bitmap.createBitmap(page.getWidth(), page.getHeight(), Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
-        c.drawColor(root.getContext().getColor(app.watchnav.R.color.background));
+        c.drawColor(root.getContext().getColor(R.color.background));
         page.draw(c);
         File dir = new File("build/screens");
         dir.mkdirs();
