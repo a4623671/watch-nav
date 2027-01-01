@@ -6,6 +6,7 @@ import app.watchnav.core.Book;
 import app.watchnav.core.LocalServer;
 import app.watchnav.core.MapStore;
 import app.watchnav.core.PhoneApi;
+import app.watchnav.core.Ride;
 import app.watchnav.core.Routes;
 import app.watchnav.core.Search;
 import app.watchnav.core.Voice;
