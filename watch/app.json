@@ -1,0 +1,114 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 1096468,
+    "appName": "手錶導航",
+    "appType": "app",
+    "version": {
+      "code": 1,
+      "name": "1.0.0"
+    },
+    "icon": "icon.png",
+    "vender": "personal",
+    "description": "走路導航，錶上看即時地圖。GPS 可以用手錶或手機的。要搭配手機 App。"
+  },
+  "permissions": [
+    "data:os.device.info",
+    "device:os.geolocation",
+    "device:os.compass",
+    "device:os.mic"
+  ],
+  "runtime": {
+    "apiVersion": {
+      "compatible": "4.0",
+      "target": "4.0",
+      "minVersion": "4.0"
+    }
+  },
+  "targets": {
+    "active2-round": {
+      "module": {
+        "page": {
+          "pages": [
+            "page/index"
+          ]
+        },
+        "app-side": {
+          "path": "app-side/index"
+        }
+      },
+      "platforms": [
+        {
+          "name": "active2-round",
+          "deviceSource": 8913152
+        },
+        {
+          "name": "active2-round",
+          "deviceSource": 8913153
+        },
+        {
+          "name": "active2-round",
+          "deviceSource": 8913155
+        },
+        {
+          "name": "active2-round",
+          "deviceSource": 8913159
+        },
+        {
+          "name": "active2-round",
+          "deviceSource": 10092800
+        },
+        {
+          "name": "active2-round",
+          "deviceSource": 10092801
+        },
+        {
+          "name": "active2-round",
+          "deviceSource": 10092803
+        },
+        {
+          "name": "active2-round",
+          "deviceSource": 10092807
+        }
+      ],
+      "designWidth": 466
+    },
+    "active2-square": {
+      "module": {
+        "page": {
+          "pages": [
+            "page/index"
+          ]
+        },
+        "app-side": {
+          "path": "app-side/index"
+        }
+      },
+      "platforms": [
+        {
+          "name": "active2-square",
+          "deviceSource": 10223872
+        },
+        {
+          "name": "active2-square",
+          "deviceSource": 10223873
+        },
+        {
+          "name": "active2-square",
+          "deviceSource": 10223875
+        }
+      ],
+      "designWidth": 390
+    }
+  },
+  "i18n": {
+    "zh-TW": {
+      "appName": "手錶導航"
+    },
+    "en-US": {
+      "appName": "Watch Nav"
+    }
+  },
+  "defaultLanguage": "zh-TW",
+  "debug": false
+}

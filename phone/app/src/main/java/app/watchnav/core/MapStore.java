@@ -1,0 +1,86 @@
+package app.watchnav.core;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Map tiles from OpenFreeMap, kept on the phone for a month. */
+public final class MapStore {
+    private static final String INFO = "https://tiles.openfreemap.org/planet";
+    private static final long DAY = 24L * 3600 * 1000;
+    private static final int MAX_FILES = 400;
+
+    private final Web web;
+    private final File dir;
+    private final Map<String, MapTile> open = new LinkedHashMap<String, MapTile>(8, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, MapTile> e) {
+            return size() > 6;
+        }
+    };
+    private String address;
+    private long addressAt;
+
+    public MapStore(Web web, File dir) {
+        this.web = web;
+        this.dir = dir;
+        dir.mkdirs();
+    }
+
+    /** key = "x_y" at zoom 16. */
+    public synchronized JSONObject square(String key) throws IOException, JSONException {
+        String[] p = key.split("_");
+        int x = Integer.parseInt(p[0]);
+        int y = Integer.parseInt(p[1]);
+        if (p.length != 2 || x < 0 || y < 0 || x > 65535 || y > 65535) throw new IllegalArgumentException("bad square");
+        String name = (x >> 2) + "_" + (y >> 2);
+        MapTile tile = open.get(name);
+        if (tile == null) {
+            tile = new MapTile(load(name, x >> 2, y >> 2));
+            open.put(name, tile);
+        }
+        return tile.square(x & 3, y & 3);
+    }
+
+    private byte[] load(String name, int x, int y) throws IOException, JSONException {
+        File file = new File(dir, name + ".pbf");
+        boolean have = file.isFile();
+        if (have && System.currentTimeMillis() - file.lastModified() < 30 * DAY) return Files.readAllBytes(file.toPath());
+        try {
+            Web.Reply r = web.ask(address().replace("{z}", "14").replace("{x}", "" + x).replace("{y}", "" + y), null, null);
+            byte[] data;
+            if (r.status == 200) data = r.body;
+            else if (r.status == 204 || r.status == 404) data = new byte[0]; // open sea
+            else throw new IOException("map " + r.status);
+            Files.write(file.toPath(), data);
+            tidy();
+            return data;
+        } catch (IOException e) {
+            address = null;
+            if (have) return Files.readAllBytes(file.toPath()); // old is better than none
+            throw e;
+        }
+    }
+
+    private String address() throws IOException, JSONException {
+        if (address == null || System.currentTimeMillis() - addressAt > DAY) {
+            Web.Reply r = web.ask(INFO, null, null);
+            if (r.status != 200) throw new IOException("map info " + r.status);
+            address = new JSONObject(r.text()).getJSONArray("tiles").getString(0);
+            addressAt = System.currentTimeMillis();
+        }
+        return address;
+    }
+
+    private void tidy() {
+        File[] all = dir.listFiles();
+        if (all == null || all.length <= MAX_FILES) return;
+        Arrays.sort(all, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+        for (int i = 0; i < all.length - MAX_FILES; i++) all[i].delete();
+    }
+}

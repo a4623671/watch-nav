@@ -1,0 +1,9 @@
+{
+  "name": "watch-nav",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Walking navigation with a live map for Amazfit Active 2 (Zepp OS).",
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "dependencies": { "@zeppos/zml": "0.0.43" }
+}

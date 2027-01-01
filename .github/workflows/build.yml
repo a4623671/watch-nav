@@ -1,0 +1,68 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['install/**', '**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+        working-directory: watch
+      - name: Build the watch packages
+        run: |
+          mkdir "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund @zeppos/zeus-cli@1.10.3 @zeppos/zml@0.0.43
+          node "$GITHUB_WORKSPACE/build/watch-package.cjs" . "$GITHUB_WORKSPACE/watch" "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: watch
+          path: out
+
+  phone:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+      - run: gradle --no-daemon :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease
+        working-directory: phone
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-unsigned
+          path: phone/app/build/outputs/apk/release
+
+  services:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Ask the real map, route and search services
+        run: |
+          curl -fsSL -o json.jar https://repo.maven.apache.org/maven2/org/json/json/20261213/json-20261213.jar
+          mkdir classes
+          javac -cp json.jar -d classes phone/app/src/main/java/app/watchnav/core/*.java phone/tools/LiveCheck.java
+          java -cp classes:json.jar app.watchnav.core.LiveCheck live
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live
+          path: live/*.json
