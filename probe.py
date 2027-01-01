@@ -64,32 +64,38 @@ MC = {'use_highways':0,'use_tolls':0,'use_trails':0}
 SC = {'top_speed':45}
 def line(tag, r):
     s = r['trip']['summary']; return f"  {tag} {s['length']:.1f} km {s['time']/60:.0f} min"
-for a, b in [('taipei_main','tamsui'),('bitan','dahu_park'),('taipei_main','keelung'),('banqiao','dahu_park'),('sanchong','cks_hall'),('taichung','changhua'),('taichung','qingshui')]:
+
+def mid(p, e):
+    a, b = p[(e['begin_shape_index']+e['end_shape_index'])//2], p[(e['begin_shape_index']+e['end_shape_index']+1)//2]
+    return {'lat': round((a[0]+b[0])/2, 6), 'lon': round((a[1]+b[1])/2, 6)}
+first = True
+for a, b in [('banqiao','dahu_park'),('sanchong','cks_hall'),('taipei_main','keelung'),('taipei_main','tamsui'),('taichung','changhua')]:
     print(a, '->', b)
-    # plan S: scooter rules first, leave out 國道/快速道路 found on the way
-    ex = []
-    for n in range(4):
-        r = route(a,b,'motor_scooter',SC,{'exclude_locations':ex} if ex else {})
-        if 'trip' not in r: print('   S', n, r); break
-        sh = r['trip']['legs'][0]['shape']; t = walk(sh,'motor_scooter'); es = t.get('edges', [])
-        bad = [e for e in es if e['road_class'] in ('motorway','trunk')]
-        print(line('S%d'%n, r), 'trunk km', round(sum(e['length'] for e in bad),2), 'of', len(bad), set('/'.join(e.get('names',[])) for e in bad))
-        if not bad: break
-        p = decode(sh); ex = (ex + [dict(zip(('lat','lon'), p[(e['begin_shape_index']+e['end_shape_index'])//2]), search_filter={'min_road_class':'trunk'}) for e in bad])[:50]
-    if 'trip' in r and es:
-        t = walk(sh,'motorcycle'); print('     walk as motorcycle:', 'ok' if 'edges' in t else str(t)[:200]); print('     osm says', osm(es)[:12])
-    # plan M: motorcycle rules first, leave out what small scooters may not use
     ex = []
     for n in range(4):
         r = route(a,b,'motorcycle',MC,{'exclude_locations':ex} if ex else {})
         if 'trip' not in r: print('   M', n, r); break
-        sh = r['trip']['legs'][0]['shape']; es = walk(sh,'motorcycle').get('edges', [])
-        t = walk(sh,'motor_scooter')
-        print(line('M%d'%n, r), 'walk as scooter:', 'ok' if 'edges' in t else str(t)[:160])
-        if 'edges' in t: break
-        m = walk(sh,'motor_scooter','map_snap').get('edges', []); ids = {e['way_id'] for e in m}
-        bad = [e for e in es if e['way_id'] not in ids]
-        print('       not for scooters:', set('/'.join(e.get('names',['?'])) for e in bad))
+        sh = r['trip']['legs'][0]['shape']; p = decode(sh); es = walk(sh,'motorcycle').get('edges', [])
+        m = walk(sh,'motor_scooter','map_snap'); ids = {e['way_id'] for e in m.get('edges', [])}
+        snap = [e for e in es if e['way_id'] not in ids]
+        # ask the server about every way once
+        seen = {}; 
+        for e in es: seen.setdefault(e['way_id'], e)
+        ways = list(seen.values()); banned = set(); missed = 0
+        t0 = time.time(); size = 0
+        for k in range(0, len(ways), 50):
+            l = ask('locate', {'verbose': True, 'locations': [mid(p, e) for e in ways[k:k+50]], 'costing': 'motorcycle'})
+            if isinstance(l, dict): print('   locate', str(l)[:200]); break
+            size += len(json.dumps(l))
+            for e, x in zip(ways[k:k+50], l):
+                hit = [y for y in (x.get('edges') or []) if y['edge_info']['way_id'] == e['way_id']]
+                if first and hit: print(json.dumps(hit[0])[:1800]); first = False
+                if not hit: missed += 1
+                elif not any(y['edge']['access']['moped'] for y in hit): banned.add(e['way_id'])
+        bad = [e for e in es if e['way_id'] in banned or e['road_class'] in ('motorway','trunk')]
+        print(line('M%d'%n, r), 'ways', len(ways), 'locate bytes', size, 'missed', missed)
+        print('     snap  ', [(e.get('names',['?'])[0], round(e['length'],2)) for e in snap][:14])
+        print('     locate', [(e.get('names',['?'])[0], round(e['length'],2)) for e in bad][:14])
+        print('     osm   ', [(x[0], x[2], x[3]) for x in osm(es)][:14])
         if not bad: break
-        p = decode(sh); ex = (ex + [dict(zip(('lat','lon'), p[(e['begin_shape_index']+e['end_shape_index'])//2])) for e in bad])[:50]
-    if 'trip' in r and es: print('     osm says', osm(es)[:12])
+        ex = (ex + [mid(p, e) for e in bad])[:50]
