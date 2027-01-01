@@ -46,7 +46,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: phone-unsigned
-          path: phone/app/build/outputs/apk/release
+          path: |
+            phone/app/build/outputs/apk/release
+            phone/app/build/screens
 
   services:
     runs-on: ubuntu-latest
