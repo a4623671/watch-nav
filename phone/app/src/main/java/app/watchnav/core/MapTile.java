@@ -21,6 +21,7 @@ import org.json.JSONObject;
 public final class MapTile {
     private static final int SIZE = 1024; // one square; a tile is 4096 wide
     private static final int MAX_LINES = 320; // per square, so the watch keeps up
+    private static final int MAX_FAR = 180;
     private static final Set<String> NEEDED = new HashSet<>(java.util.Arrays.asList("transportation", "water", "waterway", "park", "landcover", "poi", "transportation_name", "place"));
 
     private static final class Shape {
@@ -348,16 +349,17 @@ public final class MapTile {
         for (Shape s : roads) {
             for (int[] line : s.lines) {
                 for (int[] part : clipLine(line, ox, oy)) {
-                    int[] simple = simplify(part, s.kind == 3 ? 6 : 4);
-                    if (simple.length < 4 || length(simple) < (s.kind == 3 ? 25 : 8)) continue;
+                    int[] simple = simplify(part, far ? 7 : s.kind == 3 ? 6 : 4);
+                    if (simple.length < 4 || length(simple) < (far || s.kind == 3 ? 25 : 8)) continue;
                     int[] one = withKind(s.kind, simple);
                     if (seen.add(java.util.Arrays.toString(one))) lines.add(one);
                 }
             }
         }
-        if (lines.size() > MAX_LINES) { // drop the shortest footpaths first
+        int most = far ? MAX_FAR : MAX_LINES;
+        if (lines.size() > most) { // drop the shortest footpaths first, from far away the shortest small roads
             Collections.sort(lines, (a, b) -> Double.compare(weight(b), weight(a)));
-            lines = lines.subList(0, MAX_LINES);
+            lines = lines.subList(0, most);
         }
         JSONArray r = new JSONArray();
         for (int[] l : lines) r.put(delta(l));
@@ -391,10 +393,10 @@ public final class MapTile {
         return out;
     }
 
-    private static double weight(int[] l) {
+    private double weight(int[] l) {
         double w = 0;
         for (int i = 3; i < l.length; i += 2) w += Math.hypot(l[i] - l[i - 2], l[i + 1] - l[i - 1]);
-        return w * (l[0] == 3 ? 0.2 : 10);
+        return w * (l[0] == 3 ? 0.2 : far && l[0] < 2 ? 40 : 10);
     }
 
     private static double length(int[] p) {
