@@ -12,7 +12,6 @@ import { awake } from '../utils/screen.js'
 const { width, height } = getDeviceInfo()
 const TICK_MS = 300
 const TAP_SLOP = 30
-const DRAG_FROM = 16
 
 Page(
   BasePage({
@@ -45,13 +44,16 @@ Page(
       const far = (a, b, d) => Math.abs(a.x - b.x) > d || Math.abs(a.y - b.y) > d
       const at = (e) => ({ x: e.x, y: e.y })
       this.canvas.addEventListener(event.CLICK_DOWN, (e) => { down = at(e); last = null })
-      this.canvas.addEventListener(event.MOVE, (e) => {
+      const move = (e) => {
         if (!down) down = at(e)
-        if (!last && !(this.nav.draggable && far(e, down, DRAG_FROM))) return
+        if (!last && !(this.nav.draggable && far(e, down, TAP_SLOP))) return
         const from = last || down
         last = at(e)
         this.nav.drag(e.x - from.x, e.y - from.y, false)
-      })
+      }
+      try {
+        this.canvas.addEventListener(event.MOVE, move)
+      } catch (e) {} // then the map moves when the finger lifts
       this.canvas.addEventListener(event.CLICK_UP, (e) => {
         const from = last || down || e
         const dragged = last || (this.nav.draggable && far(e, from, TAP_SLOP)) // also when no MOVE ever came

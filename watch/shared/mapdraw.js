@@ -124,12 +124,14 @@ export function prepareShapes(list) {
     return { ...s, box }
   })
 }
+const tiny = (shape, v, px) => Math.max(shape.box[2] - shape.box[0], shape.box[3] - shape.box[1]) * v.scale < px
 function project(shape, v) {
+  const step = v.scale < 0.05 ? 10 : 6 // pixels
   const out = []
   for (let i = 0; i < shape.p.length; i += 2) {
     const q = v.to(shape.p[i], shape.p[i + 1])
     const prev = out[out.length - 1]
-    if (prev && i + 2 < shape.p.length && Math.abs(q.x - prev.x) + Math.abs(q.y - prev.y) < 6) continue
+    if (prev && i + 2 < shape.p.length && Math.abs(q.x - prev.x) + Math.abs(q.y - prev.y) < step) continue
     out.push(q)
   }
   return out
@@ -156,7 +158,7 @@ function dots(c, v, here, to) {
 export function drawMap(c, v, { map, route, nav, here, heading = v.heading, weak, goal, moving }) {
   fillBox(c, 0, v.top, v.W, v.bottom - v.top, C.ground)
   for (const a of map.areas) {
-    if (moving || !near(a, v)) continue
+    if (moving || !near(a, v) || tiny(a, v, 8)) continue
     const poly = clip(project(a, v), v)
     if (poly.length > 2) c.drawPoly({ data_array: poly, color: C[a.c] })
   }
@@ -165,7 +167,7 @@ export function drawMap(c, v, { map, route, nav, here, heading = v.heading, weak
   for (const r of map.roads) {
     if (r.c === 3 && v.scale < 0.8) continue
     if (moving && r.c > 1) continue
-    if (!near(r, v)) continue
+    if (!near(r, v) || (v.scale < FAR && tiny(r, v, 7))) continue
     const pts = project(r, v)
     let shown = 0
     for (let i = 1; i < pts.length; i++) if (!outside(v, pts[i - 1], pts[i])) shown++
@@ -177,10 +179,17 @@ export function drawMap(c, v, { map, route, nav, here, heading = v.heading, weak
   let total = count.reduce((a, b) => a + b, 0)
   const far = v.scale < FAR
   const most = moving ? MOVING_LINES : MAX_LINES
-  for (const cls of [3, 2, 5, 1]) {
+  for (const cls of [3, 2, 5, 4, 1]) {
     if (total <= most || (cls !== 3 && v.scale >= 0.8 && !moving)) break
     lines[cls] = []
     total -= count[cls]
+  }
+  // from very far away even the big roads are too many; the longest say the most
+  if (far && total > most) {
+    const size = (pts) => pts.reduce((sum, q, i) => (i ? sum + Math.hypot(q.x - pts[i - 1].x, q.y - pts[i - 1].y) : 0), 0) / pts.length
+    const kept = lines[0].map((pts) => [size(pts), pts]).sort((a, b) => b[0] - a[0])
+    lines[0] = []
+    for (let n = 0, i = 0; i < kept.length && n < most; i++) { lines[0].push(kept[i][1]); n += kept[i][1].length - 1 }
   }
   for (const cls of ORDER) {
     const width = Math.max(far ? FAR_MIN[cls] : ROAD_MIN[cls], Math.round(ROAD_M[cls] * v.scale))
