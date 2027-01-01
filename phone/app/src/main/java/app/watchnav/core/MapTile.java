@@ -19,7 +19,7 @@ import org.json.JSONObject;
 public final class MapTile {
     private static final int SIZE = 1024; // one square; a tile is 4096 wide
     private static final int MAX_LINES = 320; // per square, so the watch keeps up
-    private static final Set<String> NEEDED = new HashSet<>(java.util.Arrays.asList("transportation", "water", "waterway", "park", "landcover", "poi"));
+    private static final Set<String> NEEDED = new HashSet<>(java.util.Arrays.asList("transportation", "water", "waterway", "park", "landcover", "poi", "transportation_name"));
 
     private static final class Shape {
         int kind;
@@ -34,9 +34,15 @@ public final class MapTile {
         int rank;
     }
 
+    private static final class Street {
+        String name;
+        List<int[]> lines;
+    }
+
     private final List<Shape> roads = new ArrayList<>();
     private final List<Shape> areas = new ArrayList<>();
     private final List<Label> labels = new ArrayList<>();
+    private final List<Street> streets = new ArrayList<>();
 
     public MapTile(byte[] data) {
         Reader r = new Reader(data, 0, data.length);
@@ -173,8 +179,17 @@ public final class MapTile {
             l.text = text.length() > 9 ? text.substring(0, 8) + "…" : text;
             l.x = at[0];
             l.y = at[1];
-            l.rank = rank;
+            Object order = tags.get("rank"); // how important the map makers find it, 1 first
+            l.rank = rank * 1000 + (order instanceof Long ? (int) Math.min(999, (Long) order) : 999);
             labels.add(l);
+            return;
+        }
+        if (layer.equals("transportation_name")) {
+            if (type != 2 || str(tags, "name").isEmpty() || cls.equals("rail") || cls.equals("transit")) return;
+            Street st = new Street();
+            st.name = str(tags, "name");
+            st.lines = geometry(geometry, extent);
+            streets.add(st);
             return;
         }
         Shape s = new Shape();
@@ -220,8 +235,8 @@ public final class MapTile {
 
     private static int labelRank(String cls, String sub) {
         if (cls.equals("railway") && (sub.equals("station") || sub.equals("subway") || sub.equals("halt"))) return 0;
-        if (cls.equals("attraction") || cls.equals("castle") || cls.equals("museum")) return 1;
-        if (cls.equals("park") || cls.equals("stadium") || cls.equals("hospital") || cls.equals("town_hall")) return 2;
+        if (cls.equals("attraction") || cls.equals("castle") || cls.equals("park") || cls.equals("stadium")) return 1;
+        if (cls.equals("museum")) return 2;
         return -1;
     }
 
@@ -260,6 +275,33 @@ public final class MapTile {
         if (n > 0) out.add(java.util.Arrays.copyOf(cur, n));
         if (out.isEmpty()) out.add(new int[] {-1, -1});
         return out;
+    }
+
+    /**
+     * The named street that runs along (x, y) in the direction (dx, dy), at most `reach` away, or "".
+     * Footpaths beside a road have no name of their own, so walkers need the road's.
+     */
+    public String street(double x, double y, double dx, double dy, double reach) {
+        String best = "";
+        double bestD = reach;
+        double len = Math.hypot(dx, dy);
+        for (Street s : streets) {
+            for (int[] p : s.lines) {
+                for (int i = 2; i < p.length; i += 2) {
+                    double ex = p[i] - p[i - 2];
+                    double ey = p[i + 1] - p[i - 1];
+                    double el = Math.hypot(ex, ey);
+                    if (el == 0 || Math.abs(ex * dx + ey * dy) < 0.9 * el * len) continue; // not the same way
+                    double t = Math.max(0, Math.min(1, ((x - p[i - 2]) * ex + (y - p[i - 1]) * ey) / (el * el)));
+                    double d = Math.hypot(x - p[i - 2] - ex * t, y - p[i - 1] - ey * t);
+                    if (d < bestD) {
+                        bestD = d;
+                        best = s.name;
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     // ---- squares ------------------------------------------------------------
@@ -304,7 +346,7 @@ public final class MapTile {
         JSONArray names = new JSONArray();
         Set<String> used = new HashSet<>();
         for (Label l : mine) {
-            if (names.length() < 6 && used.add(l.text)) names.put(new JSONArray().put(l.text).put(l.x - ox).put(l.y - oy));
+            if (names.length() < 4 && used.add(l.text)) names.put(new JSONArray().put(l.text).put(l.x - ox).put(l.y - oy));
         }
         return new JSONObject().put("r", r).put("a", a).put("l", names);
     }

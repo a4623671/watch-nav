@@ -6,7 +6,12 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Walking routes from the FOSSGIS server (OpenStreetMap data, OSRM). */
+/**
+ * Walking routes from the FOSSGIS server (OpenStreetMap data, OSRM).
+ * Its list of turns follows every kerb and crossing, which is far too much for a
+ * wrist. So the turns here are worked out from the shape of the way itself:
+ * only where the walker really changes direction.
+ */
 public final class Routes {
     private static final String SERVER = "https://routing.openstreetmap.de/routed-foot/route/v1/foot/";
     private final Web web;
@@ -27,7 +32,7 @@ public final class Routes {
             }
         }
         last = System.currentTimeMillis();
-        String url = SERVER + String.format(Locale.ROOT, "%.6f,%.6f;%.6f,%.6f", lon1, lat1, lon2, lat2) + "?overview=false&steps=true&geometries=geojson";
+        String url = SERVER + String.format(Locale.ROOT, "%.6f,%.6f;%.6f,%.6f", lon1, lat1, lon2, lat2) + "?overview=full&geometries=geojson";
         Web.Reply r = web.ask(url, null, null);
         if (r.status >= 500 || r.status == 429) throw new IOException("route " + r.status);
         return read(r.text());
@@ -37,57 +42,102 @@ public final class Routes {
         JSONObject o = new JSONObject(text);
         if (!"Ok".equals(o.optString("code"))) return null;
         JSONObject route = o.getJSONArray("routes").getJSONObject(0);
-        JSONArray legs = route.getJSONArray("legs");
+        JSONArray line = route.getJSONObject("geometry").getJSONArray("coordinates");
         JSONArray pts = new JSONArray();
-        JSONArray steps = new JSONArray();
         double px = Double.NaN;
         double py = Double.NaN;
-        for (int l = 0; l < legs.length(); l++) {
-            JSONArray in = legs.getJSONObject(l).getJSONArray("steps");
-            for (int i = 0; i < in.length(); i++) {
-                JSONObject s = in.getJSONObject(i);
-                JSONObject m = s.getJSONObject("maneuver");
-                String kind = kind(m.optString("type"), m.optString("modifier"));
-                // the step happens where its line starts = the last point so far
-                if (kind != null && pts.length() > 0) {
-                    steps.put(new JSONObject().put("i", pts.length() - 1).put("k", kind).put("name", s.optString("name")));
-                }
-                JSONArray line = s.getJSONObject("geometry").getJSONArray("coordinates");
-                for (int k = 0; k < line.length(); k++) {
-                    double lon = line.getJSONArray(k).getDouble(0);
-                    double lat = line.getJSONArray(k).getDouble(1);
-                    if (lon == px && lat == py) continue;
-                    px = lon;
-                    py = lat;
-                    pts.put(new JSONArray().put(round(lat)).put(round(lon)));
-                }
-            }
+        for (int k = 0; k < line.length(); k++) {
+            double lon = Math.round(line.getJSONArray(k).getDouble(0) * 1e6) / 1e6;
+            double lat = Math.round(line.getJSONArray(k).getDouble(1) * 1e6) / 1e6;
+            if (lon == px && lat == py) continue;
+            px = lon;
+            py = lat;
+            pts.put(new JSONArray().put(lat).put(lon));
         }
         if (pts.length() < 2) return null;
-        if (steps.length() == 0 || !steps.getJSONObject(steps.length() - 1).getString("k").equals("END")) {
-            steps.put(new JSONObject().put("i", pts.length() - 1).put("k", "END").put("name", ""));
-        }
-        return new JSONObject().put("pts", pts).put("steps", steps)
+        return new JSONObject().put("pts", pts).put("steps", turns(pts))
             .put("dist", Math.round(route.getDouble("distance"))).put("time", Math.round(route.getDouble("duration")));
     }
 
-    private static double round(double d) {
-        return Math.round(d * 1e6) / 1e6;
+    private static final double LOOK = 28; // metres before and after a corner that decide its direction
+    private static final double APART = 30; // corners closer than this are one turn
+
+    /** [{ i, k, name }], i = index in pts; ends with END. */
+    static JSONArray turns(JSONArray pts) throws JSONException {
+        int n = pts.length();
+        double[] x = new double[n];
+        double[] y = new double[n];
+        double[] s = new double[n];
+        double lat0 = pts.getJSONArray(0).getDouble(0);
+        double lon0 = pts.getJSONArray(0).getDouble(1);
+        for (int i = 0; i < n; i++) {
+            x[i] = (pts.getJSONArray(i).getDouble(1) - lon0) * 111320 * Math.cos(Math.toRadians(lat0));
+            y[i] = (pts.getJSONArray(i).getDouble(0) - lat0) * 111320;
+            if (i > 0) s[i] = s[i - 1] + Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]);
+        }
+        double[] turn = new double[n];
+        for (int i = 1; i < n - 1; i++) {
+            if (s[i] < 8 || s[n - 1] - s[i] < 12) continue; // at the very start and end it only confuses
+            double[] a = along(x, y, s, s[i] - LOOK);
+            double[] b = along(x, y, s, s[i] + LOOK);
+            turn[i] = by(angle(x[i] - a[0], y[i] - a[1]), angle(b[0] - x[i], b[1] - y[i]));
+        }
+        JSONArray out = new JSONArray();
+        for (int i = 1; i < n - 1; i++) {
+            if (Math.abs(turn[i]) < 35) continue;
+            int best = i; // the sharpest corner of this bend
+            int j = i;
+            while (j + 1 < n - 1 && s[j + 1] - s[best] < APART) {
+                j++;
+                if (Math.abs(turn[j]) > Math.abs(turn[best]) + 3) best = j;
+            }
+            out.put(new JSONObject().put("i", best).put("k", kind(turn[best])).put("name", ""));
+            i = j;
+        }
+        out.put(new JSONObject().put("i", n - 1).put("k", "END").put("name", ""));
+        return out;
     }
 
-    /** null = nothing to tell the walker. */
-    static String kind(String type, String modifier) {
-        if (type.equals("arrive")) return "END";
-        if (type.equals("depart") || type.equals("new name") || type.equals("notification")) return null;
-        switch (modifier) {
-            case "left": return "L";
-            case "right": return "R";
-            case "slight left": return "SL";
-            case "slight right": return "SR";
-            case "sharp left": return "HL";
-            case "sharp right": return "HR";
-            case "uturn": return "U";
-            default: return null; // straight on
+    private static double[] along(double[] x, double[] y, double[] s, double d) {
+        int i = 0;
+        while (i < s.length - 2 && s[i + 1] < d) i++;
+        double t = Math.max(0, Math.min(1, (d - s[i]) / (s[i + 1] - s[i])));
+        return new double[] {x[i] + (x[i + 1] - x[i]) * t, y[i] + (y[i + 1] - y[i]) * t};
+    }
+
+    private static double angle(double dx, double dy) {
+        return Math.toDegrees(Math.atan2(dx, dy));
+    }
+
+    private static double by(double from, double to) {
+        return ((to - from) % 360 + 540) % 360 - 180;
+    }
+
+    static String kind(double turn) {
+        double a = Math.abs(turn);
+        if (a > 160) return "U";
+        String side = turn < 0 ? "L" : "R";
+        return a < 50 ? "S" + side : a > 125 ? "H" + side : side;
+    }
+
+    /** Adds the street each turn leads into. Without a map the turns still work. */
+    public static void nameTurns(JSONObject route, MapStore maps) throws JSONException {
+        JSONArray pts = route.getJSONArray("pts");
+        JSONArray steps = route.getJSONArray("steps");
+        for (int k = 0; k < steps.length() - 1; k++) {
+            int i = steps.getJSONObject(k).getInt("i");
+            int end = steps.getJSONObject(k + 1).getInt("i");
+            // look from a little after the corner to where this stretch ends
+            int from = Math.min(i + 1, end - 1);
+            JSONArray a = pts.getJSONArray(Math.max(from, i));
+            JSONArray b = pts.getJSONArray(end);
+            double lat = (a.getDouble(0) + b.getDouble(0)) / 2;
+            double lon = (a.getDouble(1) + b.getDouble(1)) / 2;
+            try {
+                steps.getJSONObject(k).put("name", maps.street(lat, lon, b.getDouble(0), b.getDouble(1)));
+            } catch (IOException e) {
+                return;
+            }
         }
     }
 }

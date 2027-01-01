@@ -19,6 +19,14 @@ public final class Search {
 
     /** at = where you are {lat, lon}, or null; closer places come first. */
     public List<Place> find(String words, double[] at) throws IOException, JSONException {
+        List<Place> l = ask(words, at);
+        // 臺 and 台 are the same word, but the search takes them as different
+        if (l.isEmpty() && words.contains("臺")) l = ask(words.replace('臺', '台'), at);
+        else if (l.isEmpty() && words.contains("台")) l = ask(words.replace('台', '臺'), at);
+        return l;
+    }
+
+    private List<Place> ask(String words, double[] at) throws IOException, JSONException {
         String url = "https://photon.komoot.io/api/?limit=10&q=" + URLEncoder.encode(words.trim(), "UTF-8");
         if (at != null) url += String.format(Locale.ROOT, "&lat=%.2f&lon=%.2f", at[0], at[1]); // about 1 km is enough
         Web.Reply r = web.ask(url, null, null);
@@ -39,11 +47,11 @@ public final class Search {
             StringBuilder area = new StringBuilder();
             for (String k : new String[] {"city", "district", "state", "country"}) {
                 String v = p.optString(k);
-                if (!v.isEmpty() && area.indexOf(v) < 0 && !v.equals(name) && area.length() < 12) area.append(area.length() > 0 ? " " : "").append(v);
+                if (!v.isEmpty() && area.indexOf(v) < 0 && !v.equals(name) && area.length() < 6) area.append(area.length() > 0 ? " " : "").append(v);
             }
             Place place = new Place(name, area.toString(), c.getDouble(1), c.getDouble(0));
             boolean twice = false;
-            for (Place o : out) twice |= o.name.equals(name) && Place.metres(o.lat, o.lon, place.lat, place.lon) < 300;
+            for (Place o : out) twice |= o.name.equals(name) && Place.metres(o.lat, o.lon, place.lat, place.lon) < 600;
             if (!twice && Place.valid(place.lat, place.lon)) out.add(place);
         }
         return out;

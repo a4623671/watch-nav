@@ -45,6 +45,17 @@ public class MapTest {
     }
 
     @Test
+    public void footpathsGetTheNameOfTheRoadBeside() {
+        MapTile t = new MapTile(new TileMaker()
+            .add("transportation_name", 2, tags("class", "primary", "name", "北1条通"), 0, 500, 4000, 500)
+            .add("transportation_name", 2, tags("class", "minor", "name", "駅前通"), 1000, 0, 1000, 4000).bytes());
+        assertEquals("北1条通", t.street(1010, 530, 1, 0.1, 60));
+        assertEquals("駅前通", t.street(1010, 530, 0, -1, 60));
+        assertEquals("too far", "", t.street(2000, 700, 1, 0, 60));
+        assertEquals("crosses it", "", t.street(3000, 510, 0, 1, 60));
+    }
+
+    @Test
     public void clippingKeepsEveryPartOfAWindingLine() {
         List<int[]> parts = MapTile.clipLine(new int[] {-100, 100, 200, 100, 200, 2000, 400, 2000, 400, 100}, 0, 0);
         assertEquals(2, parts.size());

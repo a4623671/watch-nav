@@ -99,7 +99,9 @@ public final class PhoneApi {
                 JSONArray b = in.getJSONArray("to");
                 JSONObject way = routes.find(a.getDouble(0), a.getDouble(1), b.getDouble(0), b.getDouble(1));
                 book.used(new Place(in.optString("name", "目的地"), "", b.getDouble(0), b.getDouble(1)));
-                return way == null ? new JSONObject().put("err", "NONE") : way;
+                if (way == null) return new JSONObject().put("err", "NONE");
+                Routes.nameTurns(way, maps);
+                return way;
             }
             case "/map":
                 return maps.square(query.replaceFirst("^k=", ""));

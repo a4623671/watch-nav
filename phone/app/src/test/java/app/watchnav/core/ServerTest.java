@@ -193,7 +193,7 @@ public class ServerTest {
     @Test
     public void routeAlsoMarksThePlaceAsUsed() throws Exception {
         book.send(new Place("時計台", "", 43.066, 141.353));
-        web.on("https://routing.openstreetmap.de/", "{\"code\":\"Ok\",\"routes\":[{\"distance\":5,\"duration\":4,\"legs\":[{\"steps\":[{\"geometry\":{\"coordinates\":[[141.35,43.07],[141.353,43.066]]},\"maneuver\":{\"type\":\"depart\"}}]}]}]}");
+        web.on("https://routing.openstreetmap.de/", "{\"code\":\"Ok\",\"routes\":[{\"distance\":5,\"duration\":4,\"geometry\":{\"coordinates\":[[141.35,43.07],[141.353,43.066]]}}]}");
         JSONObject r = json(ask("/route", "{\"from\":[43.07,141.35],\"to\":[43.066,141.353],\"name\":\"時計台\"}"));
         assertEquals(2, r.getJSONArray("pts").length());
         assertNull(book.fresh());

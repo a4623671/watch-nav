@@ -66,3 +66,22 @@ jobs:
         with:
           name: live
           path: live/*.json
+
+  # Puts the results on the "builds" branch, where they can be fetched with git.
+  # The phone app there is unsigned; the signed one is in install/.
+  results:
+    needs: [watch, phone, services]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: results
+      - run: |
+          cd results
+          git init -q -b builds
+          git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -q -m "Build of ${GITHUB_SHA}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" builds

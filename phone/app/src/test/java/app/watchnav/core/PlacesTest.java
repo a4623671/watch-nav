@@ -71,9 +71,17 @@ public class PlacesTest {
         FakeWeb web = new FakeWeb().on("https://photon.komoot.io/", "{\"features\":[" + f + "," + f + "," + g + "]}");
         List<Place> l = new Search(web).find("札幌 駅", new double[] {43.123456, 141.987654});
         assertEquals(2, l.size());
-        assertEquals("札幌市 北海道 日本", l.get(0).area);
+        assertEquals("札幌市 北海道", l.get(0).area);
         assertEquals("忠孝西路 3", l.get(1).name);
         assertTrue(web.asked.get(0), web.asked.get(0).endsWith("&lat=43.12&lon=141.99"));
+    }
+
+    @Test
+    public void bothWaysToWriteTaiAreTried() throws Exception {
+        FakeWeb web = new FakeWeb().on("https://photon.komoot.io/", "{\"features\":[]}")
+            .on("https://photon.komoot.io/api/?limit=10&q=%E5%8F%B0%E5%8C%97", "{\"features\":[{\"geometry\":{\"coordinates\":[121.5,25.0]},\"properties\":{\"name\":\"台北101\"}}]}");
+        assertEquals("台北101", new Search(web).find("臺北101", null).get(0).name);
+        assertEquals(2, web.asked.size());
     }
 
     @Test
@@ -112,23 +120,44 @@ public class PlacesTest {
         assertEquals(0, new Book(shelf).list().length());
     }
 
+    private static String osrm(double... lonLat) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < lonLat.length; i += 2) b.append(i > 0 ? "," : "").append("[").append(lonLat[i]).append(",").append(lonLat[i + 1]).append("]");
+        return "{\"code\":\"Ok\",\"routes\":[{\"distance\":700.4,\"duration\":504,\"geometry\":{\"coordinates\":[" + b + "]}}]}";
+    }
+
+    private static String turns(JSONObject route) throws Exception {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < route.getJSONArray("steps").length(); i++) {
+            JSONObject s = route.getJSONArray("steps").getJSONObject(i);
+            b.append(s.getString("k")).append(s.getInt("i")).append(s.getString("name")).append(" ");
+        }
+        return b.toString().trim();
+    }
+
     @Test
     public void routeFromOsrm() throws Exception {
-        String step = "{\"geometry\":{\"coordinates\":[%s]},\"name\":\"%s\",\"maneuver\":{\"type\":\"%s\",\"modifier\":\"%s\"}}";
-        String steps = String.format(step, "[141.35,43.07],[141.35,43.068]", "駅前通", "depart", "")
-            + "," + String.format(step, "[141.35,43.068],[141.35,43.066]", "駅前通", "new name", "straight")
-            + "," + String.format(step, "[141.35,43.066],[141.352,43.066]", "北1条通", "turn", "left")
-            + "," + String.format(step, "[141.352,43.066],[141.353,43.066]", "", "continue", "straight")
-            + "," + String.format(step, "[141.353,43.066],[141.353,43.066]", "", "arrive", "right");
-        FakeWeb web = new FakeWeb().on("https://routing.openstreetmap.de/routed-foot/", "{\"code\":\"Ok\",\"routes\":[{\"distance\":700.4,\"duration\":504,\"legs\":[{\"steps\":[" + steps + "]}]}]}");
+        // south 440 m, then east 240 m
+        FakeWeb web = new FakeWeb().on("https://routing.openstreetmap.de/routed-foot/", osrm(141.35, 43.07, 141.35, 43.07, 141.35, 43.068, 141.35, 43.066, 141.352, 43.066, 141.353, 43.066));
         JSONObject r = new Routes(web).find(43.07, 141.35, 43.066, 141.353);
-        assertEquals("[[43.07,141.35],[43.068,141.35],[43.066,141.35],[43.066,141.352],[43.066,141.353]]", r.getJSONArray("pts").toString());
-        assertEquals(2, r.getJSONArray("steps").length());
-        JSONObject turn = r.getJSONArray("steps").getJSONObject(0);
-        assertEquals("L 2 北1条通", turn.getString("k") + " " + turn.getInt("i") + " " + turn.getString("name"));
-        assertEquals("END", r.getJSONArray("steps").getJSONObject(1).getString("k"));
-        assertEquals(4, r.getJSONArray("steps").getJSONObject(1).getInt("i"));
+        assertEquals(5, r.getJSONArray("pts").length());
+        assertEquals("L2 END4", turns(r));
         assertEquals(700, r.getInt("dist"));
+        assertTrue(web.asked.get(0), web.asked.get(0).contains("/141.350000,43.070000;141.353000,43.066000?"));
         assertNull(Routes.read("{\"code\":\"NoRoute\"}"));
+    }
+
+    @Test
+    public void kerbsAndCrossingsAreNotTurns() throws Exception {
+        double m = 1 / 111320.0; // a metre north; east is a little more
+        double e = m / Math.cos(Math.toRadians(43));
+        // a 6 m step to the side on a straight pavement, then a corner cut in two
+        JSONObject r = Routes.read(osrm(141, 43, 141, 43 + 100 * m, 141 + 6 * e, 43 + 101 * m, 141 + 6 * e, 43 + 200 * m, 141 + 14 * e, 43 + 208 * m, 141 + 120 * e, 43 + 208 * m));
+        String t = turns(r);
+        assertTrue(t, t.matches("R[34] END5"));
+        // a gentle bend is not a turn, a sharp one and a way back are
+        assertEquals("END2", turns(Routes.read(osrm(141, 43, 141, 43 + 100 * m, 141 + 40 * e, 43 + 200 * m))));
+        assertEquals("HR1 END2", turns(Routes.read(osrm(141, 43, 141, 43 + 100 * m, 141 + 70 * e, 43 + 10 * m))));
+        assertEquals("U1 END2", turns(Routes.read(osrm(141, 43, 141, 43 + 100 * m, 141 + 3 * e, 43 + 10 * m))));
     }
 }

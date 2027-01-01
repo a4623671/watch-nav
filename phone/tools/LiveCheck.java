@@ -30,8 +30,9 @@ public final class LiveCheck {
 
     private static void trip(File out, String name, double lat1, double lon1, double lat2, double lon2) throws Exception {
         JSONObject route = new Routes(Web.REAL).find(lat1, lon1, lat2, lon2);
-        System.out.println(name + " route: " + route.getInt("dist") + " m, " + route.getInt("time") + " s, " + route.getJSONArray("pts").length() + " points, steps " + route.getJSONArray("steps"));
         MapStore maps = new MapStore(Web.REAL, new File(out, "tiles"));
+        Routes.nameTurns(route, maps);
+        System.out.println(name + " route: " + route.getInt("dist") + " m, " + route.getInt("time") + " s, " + route.getJSONArray("pts").length() + " points, steps " + route.getJSONArray("steps"));
         JSONObject cells = new JSONObject();
         int n = 65536;
         for (double t = 0; t <= 1; t += 0.25) {

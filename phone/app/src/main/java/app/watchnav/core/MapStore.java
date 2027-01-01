@@ -14,6 +14,7 @@ public final class MapStore {
     private static final String INFO = "https://tiles.openfreemap.org/planet";
     private static final long DAY = 24L * 3600 * 1000;
     private static final int MAX_FILES = 400;
+    private static final int TILES = 16384; // across the world at zoom 14
 
     private final Web web;
     private final File dir;
@@ -38,13 +39,32 @@ public final class MapStore {
         int x = Integer.parseInt(p[0]);
         int y = Integer.parseInt(p[1]);
         if (p.length != 2 || x < 0 || y < 0 || x > 65535 || y > 65535) throw new IllegalArgumentException("bad square");
-        String name = (x >> 2) + "_" + (y >> 2);
+        return tile(x >> 2, y >> 2).square(x & 3, y & 3);
+    }
+
+    /** Name of the street that goes from here (lat, lon) towards there, or "". */
+    public synchronized String street(double lat, double lon, double lat2, double lon2) throws IOException, JSONException {
+        double[] a = at(lat, lon);
+        double[] b = at(lat2, lon2);
+        int x = (int) a[0];
+        int y = (int) a[1];
+        double metres = 40075017 * Math.cos(Math.toRadians(lat)) / TILES / 4096; // one step inside a tile
+        return tile(x, y).street((a[0] - x) * 4096, (a[1] - y) * 4096, b[0] - a[0], b[1] - a[1], 25 / metres);
+    }
+
+    private static double[] at(double lat, double lon) {
+        double r = Math.toRadians(lat);
+        return new double[] {(lon + 180) / 360 * TILES, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * TILES};
+    }
+
+    private MapTile tile(int x, int y) throws IOException, JSONException {
+        String name = x + "_" + y;
         MapTile tile = open.get(name);
         if (tile == null) {
-            tile = new MapTile(load(name, x >> 2, y >> 2));
+            tile = new MapTile(load(name, x, y));
             open.put(name, tile);
         }
-        return tile.square(x & 3, y & 3);
+        return tile;
     }
 
     private byte[] load(String name, int x, int y) throws IOException, JSONException {
