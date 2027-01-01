@@ -19,7 +19,14 @@ public final class LiveCheck {
         double[] sapporo = {43.0686, 141.3508};
         double[] taipei = {25.0478, 121.517};
         for (Object[] q : new Object[][] {{"札幌駅", sapporo}, {"札幌市時計台", sapporo}, {"大通公園", sapporo}, {"台北車站", taipei}, {"中正紀念堂", taipei}, {"臺北101", taipei}}) {
-            List<Place> l = search.find((String) q[0], (double[]) q[1]);
+            List<Place> l;
+            try {
+                l = search.find((String) q[0], (double[]) q[1]);
+            } catch (java.io.IOException e) {
+                System.out.println(q[0] + ": " + e + ", once more");
+                Thread.sleep(5000);
+                l = search.find((String) q[0], (double[]) q[1]);
+            }
             System.out.println(q[0] + ": " + l.size());
             for (Place p : l.subList(0, Math.min(3, l.size()))) System.out.println("   " + p.name + " | " + p.area + " | " + p.lat + "," + p.lon);
             Thread.sleep(1200);

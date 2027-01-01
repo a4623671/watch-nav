@@ -155,6 +155,8 @@ public class PlacesTest {
         JSONObject r = Routes.read(osrm(141, 43, 141, 43 + 100 * m, 141 + 6 * e, 43 + 101 * m, 141 + 6 * e, 43 + 200 * m, 141 + 14 * e, 43 + 208 * m, 141 + 120 * e, 43 + 208 * m));
         String t = turns(r);
         assertTrue(t, t.matches("R[34] END5"));
+        // across a slip road and back to the same direction: no turn
+        assertEquals("END4", turns(Routes.read(osrm(141, 43, 141, 43 + 100 * m, 141 + 12 * e, 43 + 112 * m, 141 + 2 * e, 43 + 126 * m, 141 + 2 * e, 43 + 300 * m))));
         // a gentle bend is not a turn, a sharp one and a way back are
         assertEquals("END2", turns(Routes.read(osrm(141, 43, 141, 43 + 100 * m, 141 + 40 * e, 43 + 200 * m))));
         assertEquals("HR1 END2", turns(Routes.read(osrm(141, 43, 141, 43 + 100 * m, 141 + 70 * e, 43 + 10 * m))));

@@ -73,6 +73,8 @@ jobs:
   # The phone app there is unsigned; the signed one is in install/.
   results:
     needs: [watch, phone, services]
+    # a service that is down for a moment must not hold back the apps
+    if: ${{ !cancelled() && needs.watch.result == 'success' && needs.phone.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

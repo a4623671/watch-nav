@@ -14,6 +14,7 @@ export const C = {
 const ROAD_M = [14, 9, 6, 3, 5, 2]
 const ROAD_MIN = [8, 6, 4, 2, 3, 3]
 const ORDER = [4, 3, 2, 1, 0, 5]
+const MAX_LINES = 240 // keeps a picture under about a third of a second
 
 export function makeView(L, { x, y, heading, scale, full, off }) {
   const top = full ? 0 : L.top
@@ -132,12 +133,25 @@ export function drawMap(c, v, { map, route, nav, here, weak, goal }) {
     const poly = clip(project(a, v), v)
     if (poly.length > 2) c.drawPoly({ data_array: poly, color: C[a.c] })
   }
+  const lines = [[], [], [], [], [], []]
+  const count = [0, 0, 0, 0, 0, 0]
+  for (const r of map.roads) {
+    if (r.c === 3 && v.scale < 0.9) continue
+    if (!near(r, v)) continue
+    const pts = project(r, v)
+    let shown = 0
+    for (let i = 1; i < pts.length; i++) if (!outside(v, pts[i - 1], pts[i])) shown++
+    if (!shown) continue
+    lines[r.c].push(pts)
+    count[r.c] += shown
+  }
+  // too much for one picture: first the footpaths go, then the small streets
+  const total = count.reduce((a, b) => a + b, 0)
+  if (total > MAX_LINES) lines[3] = []
+  if (total - count[3] > MAX_LINES && v.scale < 0.9) lines[2] = []
   for (const cls of ORDER) {
-    if (cls === 3 && v.scale < 0.9) continue
     const width = Math.max(ROAD_MIN[cls], Math.round(ROAD_M[cls] * v.scale))
-    for (const r of map.roads) {
-      if (r.c === cls && near(r, v)) strokeLine(c, v, project(r, v), C.road[cls], width, false)
-    }
+    for (const pts of lines[cls]) strokeLine(c, v, pts, C.road[cls], width, false)
   }
 
   if (route) {

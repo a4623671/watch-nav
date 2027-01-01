@@ -37,8 +37,8 @@ public interface Web {
     Web REAL = (url, headers, body) -> {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
-            c.setConnectTimeout(8000);
-            c.setReadTimeout(15000);
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(12000);
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("User-Agent", AGENT);
             c.setRequestProperty("Accept-Encoding", "gzip");

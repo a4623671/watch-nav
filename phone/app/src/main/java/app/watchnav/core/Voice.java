@@ -99,7 +99,9 @@ public final class Voice {
         // the best of each wording first, then the rest
         List<List<Place>> found = new ArrayList<>();
         boolean reached = false;
+        long until = System.currentTimeMillis() + 10000; // the watch does not wait for ever
         for (String w : words) {
+            if (System.currentTimeMillis() > until) break;
             try {
                 found.add(search.find(w, at));
                 reached = true;

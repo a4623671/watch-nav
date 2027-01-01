@@ -78,24 +78,38 @@ public final class Routes {
         double[] turn = new double[n];
         for (int i = 1; i < n - 1; i++) {
             if (s[i] < 8 || s[n - 1] - s[i] < 12) continue; // at the very start and end it only confuses
-            double[] a = along(x, y, s, s[i] - LOOK);
-            double[] b = along(x, y, s, s[i] + LOOK);
-            turn[i] = by(angle(x[i] - a[0], y[i] - a[1]), angle(b[0] - x[i], b[1] - y[i]));
+            double sharp = by(before(x, y, s, i, 12), after(x, y, s, i, 12));
+            double wide = by(before(x, y, s, i, LOOK), after(x, y, s, i, LOOK));
+            turn[i] = Math.abs(sharp) > Math.abs(wide) ? sharp : wide;
         }
         JSONArray out = new JSONArray();
         for (int i = 1; i < n - 1; i++) {
-            if (Math.abs(turn[i]) < 35) continue;
-            int best = i; // the sharpest corner of this bend
-            int j = i;
-            while (j + 1 < n - 1 && s[j + 1] - s[best] < APART) {
-                j++;
+            if (Math.abs(turn[i]) < 25) continue;
+            // corners close together are one turn; what counts is the direction before and after all of them
+            int best = i;
+            int last = i;
+            for (int j = i + 1; j < n - 1 && s[j] - s[last] < APART; j++) {
+                if (Math.abs(turn[j]) < 25) continue;
+                last = j;
                 if (Math.abs(turn[j]) > Math.abs(turn[best]) + 3) best = j;
             }
-            out.put(new JSONObject().put("i", best).put("k", kind(turn[best])).put("name", ""));
-            i = j;
+            double whole = by(before(x, y, s, i, LOOK), after(x, y, s, last, LOOK));
+            // right after the start there is too little way to compare with, so only clear turns count
+            if (Math.abs(whole) >= (s[i] < LOOK ? 55 : 35)) out.put(new JSONObject().put("i", best).put("k", kind(whole)).put("name", ""));
+            i = last;
         }
         out.put(new JSONObject().put("i", n - 1).put("k", "END").put("name", ""));
         return out;
+    }
+
+    private static double before(double[] x, double[] y, double[] s, int i, double look) {
+        double[] a = along(x, y, s, s[i] - look);
+        return angle(x[i] - a[0], y[i] - a[1]);
+    }
+
+    private static double after(double[] x, double[] y, double[] s, int i, double look) {
+        double[] b = along(x, y, s, s[i] + look);
+        return angle(b[0] - x[i], b[1] - y[i]);
     }
 
     private static double[] along(double[] x, double[] y, double[] s, double d) {
