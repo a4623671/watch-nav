@@ -347,7 +347,7 @@ public final class MainActivity extends Activity {
         page.addView(link("到 Google AI Studio 拿金鑰", "https://aistudio.google.com/api-keys"));
 
         page.addView(heading("地圖資料"));
-        page.addView(text("© OpenStreetMap 貢獻者。地圖：OpenFreeMap、OpenMapTiles。路線：FOSSGIS。搜尋：Photon（komoot）。", 14, R.color.dim));
+        page.addView(text("© OpenStreetMap 貢獻者。地圖：OpenFreeMap、OpenMapTiles。路線：FOSSGIS（OSRM、Valhalla）。搜尋：Photon（komoot）。", 14, R.color.dim));
         page.addView(link("回報地圖錯誤", "https://www.openstreetmap.org/fixthemap"));
 
         ScrollView scroll = new ScrollView(this);

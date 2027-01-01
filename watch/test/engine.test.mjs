@@ -21,6 +21,16 @@ test('a whole walk: one early cue, one at the corner, then arrival', () => {
   assert.ok(Math.abs(cues[1][1] - 497) < 25, `corner cue at ${cues[1][1]}`)
 })
 
+test('a scooter is told much earlier than a walker', () => {
+  const ride = prepareRoute({ ...packet, way: 'ride' })
+  const nav = createNav(ride)
+  const cues = []
+  for (let s = 0; s <= ride.total; s += 12) { const st = nav.update(at(s)); if (st.cue) cues.push([st.cue, Math.round(497 - s)]) }
+  assert.deepEqual(cues.map((c) => c[0]), ['soon', 'now', 'arrive'])
+  assert.ok(cues[0][1] > 180 && cues[0][1] <= 200, `first at ${cues[0][1]} m`)
+  assert.ok(cues[1][1] > 36 && cues[1][1] <= 50, `second at ${cues[1][1]} m`)
+})
+
 test('one bad position is ignored, three in a row mean off route, coming back is noticed', () => {
   const nav = createNav(route)
   for (let s = 0; s < 200; s += 5) nav.update(at(s))
@@ -70,10 +80,12 @@ test('distances read naturally', () => {
 
 test('tap zones on both shapes', () => {
   for (const L of Object.values(LAYOUTS)) {
-    assert.equal(hitMap(L, L.W / 2, L.H - 20), 'source')
+    assert.equal(hitMap(L, L.W / 2, L.H - 20), 'bottom')
     assert.equal(hitMap(L, L.plus.x, L.plus.y), 'in')
     assert.equal(hitMap(L, L.minus.x, L.minus.y), 'out')
     assert.equal(hitMap(L, L.W / 2, L.top + 60), 'full')
+    assert.equal(hitMap(L, L.W / 2, 60), 'top')
+    assert.equal(hitMap(L, L.W / 2, 60, true), 'full')
     assert.ok(L.H - L.bottom >= 90)
   }
 })

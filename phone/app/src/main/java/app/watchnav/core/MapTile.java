@@ -14,12 +14,14 @@ import org.json.JSONObject;
 
 /**
  * Reads one vector map tile (Mapbox Vector Tile 2.1, OpenMapTiles layers, zoom 14)
- * and cuts it into 4 x 4 small squares of plain lines for the watch.
+ * and cuts it into 4 x 4 small squares of plain lines for the watch. For a map seen
+ * from far away it takes a zoom 12 or 9 tile instead, keeps only the bigger roads,
+ * water and the names of towns, and cuts it into 2 x 2 squares.
  */
 public final class MapTile {
     private static final int SIZE = 1024; // one square; a tile is 4096 wide
     private static final int MAX_LINES = 320; // per square, so the watch keeps up
-    private static final Set<String> NEEDED = new HashSet<>(java.util.Arrays.asList("transportation", "water", "waterway", "park", "landcover", "poi", "transportation_name"));
+    private static final Set<String> NEEDED = new HashSet<>(java.util.Arrays.asList("transportation", "water", "waterway", "park", "landcover", "poi", "transportation_name", "place"));
 
     private static final class Shape {
         int kind;
@@ -44,7 +46,14 @@ public final class MapTile {
     private final List<Label> labels = new ArrayList<>();
     private final List<Street> streets = new ArrayList<>();
 
+    private final boolean far;
+
     public MapTile(byte[] data) {
+        this(data, false);
+    }
+
+    public MapTile(byte[] data, boolean far) {
+        this.far = far;
         Reader r = new Reader(data, 0, data.length);
         while (r.more()) {
             int tag = r.tag();
@@ -170,8 +179,9 @@ public final class MapTile {
         if (geometry == null) return;
         String cls = str(tags, "class");
 
-        if (layer.equals("poi")) {
-            int rank = labelRank(cls, str(tags, "subclass"));
+        if (far ? layer.equals("poi") || layer.equals("transportation_name") || layer.equals("park") || layer.equals("landcover") : layer.equals("place")) return;
+        if (layer.equals("poi") || layer.equals("place")) {
+            int rank = far ? placeRank(cls) : labelRank(cls, str(tags, "subclass"));
             String text = str(tags, "name");
             if (type != 1 || rank < 0 || text.isEmpty()) return;
             int[] at = geometry(geometry, extent).get(0);
@@ -194,8 +204,9 @@ public final class MapTile {
         }
         Shape s = new Shape();
         if (layer.equals("transportation") && type == 2) {
-            s.kind = roadKind(cls, str(tags, "subclass"), str(tags, "service"));
+            s.kind = far ? farKind(cls) : roadKind(cls, str(tags, "subclass"), str(tags, "service"));
         } else if (layer.equals("waterway") && type == 2) {
+            if (far && !cls.equals("river")) return;
             s.kind = 4;
         } else if (type == 3 && layer.equals("water")) {
             s.area = true;
@@ -233,6 +244,27 @@ public final class MapTile {
         }
     }
 
+    private static int farKind(String cls) {
+        switch (cls) {
+            case "motorway":
+            case "trunk":
+            case "primary": return 0;
+            case "secondary": return 1;
+            case "tertiary": return 2;
+            default: return -1;
+        }
+    }
+
+    private static int placeRank(String cls) {
+        switch (cls) {
+            case "city": return 0;
+            case "town": return 1;
+            case "suburb": return 2;
+            case "village": return 3;
+            default: return -1;
+        }
+    }
+
     private static int labelRank(String cls, String sub) {
         if (cls.equals("railway") && (sub.equals("station") || sub.equals("subway") || sub.equals("halt"))) return 0;
         if (cls.equals("attraction") || cls.equals("castle") || cls.equals("park") || cls.equals("stadium")) return 1;
@@ -240,7 +272,8 @@ public final class MapTile {
         return -1;
     }
 
-    private static List<int[]> geometry(Reader r, int extent) {
+    private List<int[]> geometry(Reader r, int extent) {
+        double whole = far ? 2 * SIZE : 4 * SIZE;
         List<int[]> out = new ArrayList<>();
         int[] cur = new int[64];
         int n = 0;
@@ -268,8 +301,8 @@ public final class MapTile {
                     n = 0;
                 }
                 if (n + 2 > cur.length) cur = java.util.Arrays.copyOf(cur, cur.length * 2);
-                cur[n++] = (int) Math.round(x * 4096.0 / extent);
-                cur[n++] = (int) Math.round(y * 4096.0 / extent);
+                cur[n++] = (int) Math.round(x * whole / extent);
+                cur[n++] = (int) Math.round(y * whole / extent);
             }
         }
         if (n > 0) out.add(java.util.Arrays.copyOf(cur, n));
@@ -306,7 +339,7 @@ public final class MapTile {
 
     // ---- squares ------------------------------------------------------------
 
-    /** Square (sx, sy), each 0..3, as { r: [[kind, x, y, dx, dy...]], a: [...], l: [[name, x, y]] }. */
+    /** Square (sx, sy), each 0..3 (0..1 from far away), as { r: [[kind, x, y, dx, dy...]], a: [...], l: [[name, x, y]] }. */
     public JSONObject square(int sx, int sy) throws JSONException {
         int ox = sx * SIZE;
         int oy = sy * SIZE;
@@ -480,8 +513,22 @@ public final class MapTile {
         int n = p.length / 2;
         if (n < 3) return p;
         boolean[] keep = new boolean[n];
-        keep[0] = true;
-        keep[n - 1] = true;
+        keep(p, tolerance, keep, 0);
+        List<Integer> out = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            if (keep[i]) {
+                out.add(p[2 * i]);
+                out.add(p[2 * i + 1]);
+            }
+        }
+        return ints(out);
+    }
+
+    /** Marks the points of p that matter, in keep[first...]. */
+    static void keep(int[] p, double tolerance, boolean[] keep, int first) {
+        int n = p.length / 2;
+        keep[first] = true;
+        keep[first + n - 1] = true;
         java.util.ArrayDeque<int[]> todo = new java.util.ArrayDeque<>();
         todo.push(new int[] {0, n - 1});
         while (!todo.isEmpty()) {
@@ -503,18 +550,10 @@ public final class MapTile {
                 }
             }
             if (worst > tolerance) {
-                keep[at] = true;
+                keep[first + at] = true;
                 todo.push(new int[] {a, at});
                 todo.push(new int[] {at, b});
             }
         }
-        List<Integer> out = new ArrayList<>();
-        for (int i = 0; i < n; i++) {
-            if (keep[i]) {
-                out.add(p[2 * i]);
-                out.add(p[2 * i + 1]);
-            }
-        }
-        return ints(out);
     }
 }

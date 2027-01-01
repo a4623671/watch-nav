@@ -1,6 +1,6 @@
 # 手錶導航
 
-Amazfit Active 2 的走路導航：錶上看即時地圖和下一個轉彎，GPS 可以在手錶和手機之間切換。
+Amazfit Active 2 的走路和機車導航：錶上看即時地圖和下一個轉彎，GPS 可以在手錶和手機之間切換。
 
 ![畫面](design/screens-round.png)
 
@@ -15,14 +15,18 @@ Amazfit Active 2 的走路導航：錶上看即時地圖和下一個轉彎，GPS
    - 把常去的地方存成常用地點，錶上點一下就走。
    - 在錶上按「用說的」，說出地點，再從三個結果裡點一個。這要在手機 App 貼上自己的 Gemini API 金鑰。
 
+選好後點「走路」或「機車」就出發，下次會記得你上次用的。
+
 錶上的操作：
 
 | 想做的事 | 怎麼做 |
 |---|---|
 | 切換手錶／手機 GPS | 點畫面最下面整條 |
-| 放大、縮小 | 點左右兩顆 − ＋ |
+| 放大、縮小 | 點左右兩顆 − ＋，縮到最小就是整條路線 |
+| 看整條路線 | 點上面的轉彎資訊，再點一次回來 |
 | 地圖全螢幕 | 點地圖，再點一次回來 |
-| 結束導航 | 往右滑，再按「結束」 |
+| 拖動地圖 | 全螢幕時用手指拖，按「回到我的位置」回來，20 秒沒碰也會自己回來 |
+| 結束導航、換走法 | 往右滑（全螢幕時按實體鍵） |
 
 選的 GPS 斷訊超過 12 秒，會自動改用另一個並顯示出來，恢復後再換回去。路線附近的地圖會先存在手錶裡，走到一半手機斷線也能繼續看。
 
@@ -36,6 +40,14 @@ Amazfit Active 2 的走路導航：錶上看即時地圖和下一個轉彎，GPS
 - 手機 App 只在 `127.0.0.1` 開一個小伺服器，只回答配對過的手錶；手機 GPS 只在手錶要用時才開。
 - 沒有自己的雲端伺服器。路線的起點和終點會送到路線服務，搜尋時會送出約 1 公里精度的位置讓近的排前面；語音只送錄音給 Google，不送位置。
 
+## 機車路線
+
+給 250cc 以下的機車用，不走國道和快速道路。
+
+- 路線先照機車規則找，再逐段檢查：國道、快速道路、地圖上標示禁行機車或輕型機車的路，碰到就排除重找。檢查不過就顯示「沒有機車路線」，不會硬給。
+- 「快速道路」看的是 OpenStreetMap 的 `highway=trunk`，只有台灣這樣判斷。開放機車的快速道路也一律不走，所以有時會繞路。
+- **請以路標為準。** 地圖可能缺兩段式左轉、分時段或單一車道的禁行，也不知道臨時管制。
+
 | 資料夾 | 內容 |
 |---|---|
 | `watch/` | 手錶 App（Zepp OS）和轉接程式，`npm test` 跑模擬測試 |
@@ -46,9 +58,8 @@ Amazfit Active 2 的走路導航：錶上看即時地圖和下一個轉彎，GPS
 ## 已知限制
 
 - 導航時螢幕會一直亮著（手錶螢幕關掉後，App 沒辦法震動提醒），比較耗電。
-- 只做走路路線。
 - 安裝檔是 Zepp 的預覽版，帶有 48 小時的期限欄位，過期後掃不了就要重新編譯。
 
 ## 資料來源
 
-地圖資料 © [OpenStreetMap 貢獻者](https://www.openstreetmap.org/copyright)。地圖 [OpenFreeMap](https://openfreemap.org/)（[OpenMapTiles](https://www.openmaptiles.org/)），路線 [FOSSGIS](https://routing.openstreetmap.de/)，搜尋 [Photon](https://photon.komoot.io/)。
+地圖資料 © [OpenStreetMap 貢獻者](https://www.openstreetmap.org/copyright)。地圖 [OpenFreeMap](https://openfreemap.org/)（[OpenMapTiles](https://www.openmaptiles.org/)），路線 FOSSGIS 的 [OSRM](https://routing.openstreetmap.de/)（走路）和 [Valhalla](https://valhalla.openstreetmap.de/)（機車），搜尋 [Photon](https://photon.komoot.io/)。

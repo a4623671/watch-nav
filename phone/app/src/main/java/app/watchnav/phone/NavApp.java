@@ -42,7 +42,7 @@ public final class NavApp extends Application {
         search = new Search(Web.REAL);
         voice = new Voice(Web.REAL, search);
         gps = new PhoneGps(this);
-        api = new PhoneApi(book, new Routes(Web.REAL), new MapStore(Web.REAL, new File(getCacheDir(), "map")), voice, gps, this::key, this::allow);
+        api = new PhoneApi(book, new Routes(Web.REAL), new Ride(Web.REAL), new MapStore(Web.REAL, new File(getCacheDir(), "map")), voice, gps, this::key, this::allow);
     }
 
     String key() {

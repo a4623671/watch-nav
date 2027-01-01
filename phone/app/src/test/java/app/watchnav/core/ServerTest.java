@@ -53,7 +53,7 @@ public class ServerTest {
                 return at;
             }
         };
-        server = new LocalServer(new PhoneApi(book, new Routes(web), new MapStore(web, Files.createTempDirectory("m").toFile()), voice, gps, () -> key, TOKEN::equals));
+        server = new LocalServer(new PhoneApi(book, new Routes(web), new Ride(web), new MapStore(web, Files.createTempDirectory("m").toFile()), voice, gps, () -> key, TOKEN::equals));
         server.start(0);
     }
 

@@ -33,13 +33,16 @@ public final class MapStore {
         dir.mkdirs();
     }
 
-    /** key = "x_y" at zoom 16. */
+    /** key = "x_y" at zoom 16, or "13_x_y" and "10_x_y" for the map from far away. */
     public synchronized JSONObject square(String key) throws IOException, JSONException {
         String[] p = key.split("_");
-        int x = Integer.parseInt(p[0]);
-        int y = Integer.parseInt(p[1]);
-        if (p.length != 2 || x < 0 || y < 0 || x > 65535 || y > 65535) throw new IllegalArgumentException("bad square");
-        return tile(x >> 2, y >> 2).square(x & 3, y & 3);
+        int z = p.length == 3 ? Integer.parseInt(p[0]) : 16;
+        if (p.length < 2 || p.length > 3 || p.length == 3 && z != 13 && z != 10) throw new IllegalArgumentException("bad square");
+        int x = Integer.parseInt(p[p.length - 2]);
+        int y = Integer.parseInt(p[p.length - 1]);
+        if (x < 0 || y < 0 || x >= 1 << z || y >= 1 << z) throw new IllegalArgumentException("bad square");
+        if (z == 16) return tile(14, x >> 2, y >> 2).square(x & 3, y & 3);
+        return tile(z - 1, x >> 1, y >> 1).square(x & 1, y & 1);
     }
 
     /** Name of the street that goes from here (lat, lon) towards there, or "". */
@@ -49,7 +52,7 @@ public final class MapStore {
         int x = (int) a[0];
         int y = (int) a[1];
         double metres = 40075017 * Math.cos(Math.toRadians(lat)) / TILES / 4096; // one step inside a tile
-        return tile(x, y).street((a[0] - x) * 4096, (a[1] - y) * 4096, b[0] - a[0], b[1] - a[1], 25 / metres);
+        return tile(14, x, y).street((a[0] - x) * 4096, (a[1] - y) * 4096, b[0] - a[0], b[1] - a[1], 25 / metres);
     }
 
     private static double[] at(double lat, double lon) {
@@ -57,22 +60,22 @@ public final class MapStore {
         return new double[] {(lon + 180) / 360 * TILES, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * TILES};
     }
 
-    private MapTile tile(int x, int y) throws IOException, JSONException {
-        String name = x + "_" + y;
+    private MapTile tile(int z, int x, int y) throws IOException, JSONException {
+        String name = (z == 14 ? "" : z + "_") + x + "_" + y;
         MapTile tile = open.get(name);
         if (tile == null) {
-            tile = new MapTile(load(name, x, y));
+            tile = new MapTile(load(name, z, x, y), z != 14);
             open.put(name, tile);
         }
         return tile;
     }
 
-    private byte[] load(String name, int x, int y) throws IOException, JSONException {
+    private byte[] load(String name, int z, int x, int y) throws IOException, JSONException {
         File file = new File(dir, name + ".pbf");
         boolean have = file.isFile();
         if (have && System.currentTimeMillis() - file.lastModified() < 30 * DAY) return Files.readAllBytes(file.toPath());
         try {
-            Web.Reply r = web.ask(address().replace("{z}", "14").replace("{x}", "" + x).replace("{y}", "" + y), null, null);
+            Web.Reply r = web.ask(address().replace("{z}", "" + z).replace("{x}", "" + x).replace("{y}", "" + y), null, null);
             byte[] data;
             if (r.status == 200) data = r.body;
             else if (r.status == 204 || r.status == 404) data = new byte[0]; // open sea

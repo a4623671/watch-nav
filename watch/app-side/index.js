@@ -3,7 +3,7 @@
 import { BaseSideService, settingsLib } from '@zeppos/zml/base-side'
 
 const PHONE_APP = 'http://127.0.0.1:18466'
-const TIMEOUT_MS = 22000
+const TIMEOUT_MS = 38000 // a scooter route is checked several times
 
 // Our Android app answers only a watch it knows; this is the watch's name tag.
 function token() {

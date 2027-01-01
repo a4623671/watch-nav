@@ -9,6 +9,8 @@ const L = LAYOUTS.round
 const SWITCH = [233, 420]
 const ROW = [[233, 130], [233, 222], [233, 314]]
 const VOICE = [120, 314]
+const WALK = ROW[0]
+const RIDE = ROW[1]
 
 test('whole trip with the watch GPS: place from phone, route, both cues, arrival, home', async () => {
   const w = createWorld()
@@ -16,6 +18,8 @@ test('whole trip with the watch GPS: place from phone, route, both cues, arrival
   assert.match(w.says(), /札幌市時計台/)
   assert.equal(w.gpsOn, true, 'GPS starts early on the home screen')
   await w.tap(...ROW[0])
+  assert.match(w.says(), /札幌市時計台.*走路.*上次用這個.*機車/)
+  await w.tap(...WALK)
   await w.pass(500)
   assert.match(w.says(), /正在找位置/)
   await w.walk(0, 30)
@@ -35,6 +39,7 @@ test('one tap moves to the phone GPS and back, and only the needed receiver runs
   const w = createWorld()
   await w.pass(1000)
   await w.tap(...ROW[0])
+  await w.tap(...WALK)
   await w.walk(0, 60, { phone: true })
   await w.tap(...SWITCH)
   assert.match(w.says(), /已改用手機 GPS/)
@@ -52,6 +57,7 @@ test('phone dies on the way: watch GPS takes over, the stored map stays', async 
   await w.pass(1000)
   await w.tap(...SWITCH)
   await w.tap(...ROW[0])
+  await w.tap(...WALK)
   await w.walk(0, 100, { phone: true })
   assert.equal(w.app.state.cells.waiting, 0, 'the whole way is stored')
   w.phone.on = false
@@ -66,6 +72,7 @@ test('walking the wrong way asks for a new route; with no phone it points back',
   const w = createWorld()
   await w.pass(1000)
   await w.tap(...ROW[0])
+  await w.tap(...WALK)
   await w.walk(0, 250)
   await w.walk(250, 262, { dx: 60 })
   assert.ok(w.buzz.includes('off'))
@@ -80,6 +87,7 @@ test('weak GPS says so, and the position is remembered', async () => {
   const w = createWorld()
   await w.pass(1000)
   await w.tap(...ROW[0])
+  await w.tap(...WALK)
   await w.walk(0, 100)
   await w.pass(20000)
   assert.match(w.says(), /GPS 訊號弱/)
@@ -92,6 +100,7 @@ test('no route or no phone: direction and straight distance instead of nothing',
   await w.pass(1000)
   w.phone.on = false
   await w.tap(...ROW[0])
+  await w.tap(...WALK)
   await w.walk(0, 30)
   assert.match(w.says(), /手機沒連線，直線方向/)
   w.phone.on = true
@@ -103,10 +112,11 @@ test('leaving needs a yes; a closed app offers to go on without the phone', asyn
   const w = createWorld()
   await w.pass(1000)
   await w.tap(...ROW[0])
+  await w.tap(...WALK)
   await w.walk(0, 100)
   assert.equal(w.app.back(), true)
   assert.match(w.says(), /結束導航？/)
-  await w.tap(...ROW[2])
+  await w.tap(...ROW[0])
   assert.match(w.says(), /左轉/)
   w.app.close()
   assert.equal(w.gpsOn, false)
@@ -140,6 +150,7 @@ test('voice: speak, pick one of three, go', async () => {
   assert.equal(w.app.state.trip, null, 'nothing starts by itself')
   assert.equal(w.phone.parts, 2)
   await w.tap(...ROW[0])
+  await w.tap(...WALK)
   await w.walk(0, 30)
   assert.match(w.says(), /左轉/)
 })
@@ -207,6 +218,7 @@ test('frames stay small enough to draw quickly', async () => {
   const w = createWorld()
   await w.pass(1000)
   await w.tap(...ROW[0])
+  await w.tap(...WALK)
   let most = 0
   await w.walk(0, 300)
   for (let i = 0; i < 4; i++) { await w.tap(L.minus.x, L.minus.y); await w.walk(300 + i * 5, 305 + i * 5); most = Math.max(most, w.lastOps.length) }

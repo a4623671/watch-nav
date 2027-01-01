@@ -24,7 +24,7 @@ test('page, relay and phone app talk to each other', async () => {
     asked.push(o)
     const path = o.url.replace('http://127.0.0.1:18466', '')
     if (o.headers['X-Watch'].length !== 32) return { status: 403, body: '{}' }
-    const body = path.startsWith('/sync') ? { rev: 5 }
+    const body = path.startsWith('/sync') ? { v: 2, rev: 5 }
       : path === '/places' ? { places: [{ name: '札幌市時計台', note: '剛從手機送來', fresh: true, lat: packet.pts[5][0], lon: packet.pts[5][1] }] }
       : path === '/route' ? packet
       : path === '/voice' ? { ok: true }
@@ -39,6 +39,8 @@ test('page, relay and phone app talk to each other', async () => {
   assert.equal(new Set(asked.map((o) => o.headers['X-Watch'])).size, 1, 'one name tag')
   assert.ok(w.gps.on)
   await tap(233, 130)
+  assert.match(says(), /走路.*機車/)
+  await tap(233, 130)
   w.fix = packet.pts[0]
   w.gps.cb()
   await wait(700)
@@ -47,6 +49,20 @@ test('page, relay and phone app talk to each other', async () => {
 
   canvas().on.down({ x: 100, y: 250 }); canvas().on.up({ x: 300, y: 250 })
   assert.doesNotMatch(says(), /結束導航？/, 'a swipe is not a tap')
+  // full screen: a finger moves the map, and the same swipe to the right no longer leaves
+  await tap(233, 300)
+  canvas().on.down({ x: 100, y: 250 })
+  for (let x = 110; x <= 300; x += 10) canvas().on.move({ x, y: 250 })
+  assert.equal(w.gesture('right'), true)
+  canvas().on.up({ x: 300, y: 250 })
+  assert.match(says(), /回到我的位置/)
+  assert.doesNotMatch(says(), /結束導航？/)
+  await tap(233, 400)
+  assert.doesNotMatch(says(), /回到我的位置/)
+  canvas().on.down({ x: 300, y: 200 }); canvas().on.up({ x: 200, y: 200 })
+  assert.match(says(), /回到我的位置/, 'also on a watch that never reports the moving')
+  await tap(233, 400)
+  await tap(233, 200)
   assert.equal(w.gesture('right'), true)
   assert.match(says(), /結束導航？/)
   await tap(233, 420)

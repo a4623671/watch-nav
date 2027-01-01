@@ -140,8 +140,8 @@ public class PlacesTest {
         // south 440 m, then east 240 m
         FakeWeb web = new FakeWeb().on("https://routing.openstreetmap.de/routed-foot/", osrm(141.35, 43.07, 141.35, 43.07, 141.35, 43.068, 141.35, 43.066, 141.352, 43.066, 141.353, 43.066));
         JSONObject r = new Routes(web).find(43.07, 141.35, 43.066, 141.353);
-        assertEquals(5, r.getJSONArray("pts").length());
-        assertEquals("L2 END4", turns(r));
+        assertEquals(3, r.getJSONArray("pts").length());
+        assertEquals("L1 END2", turns(r));
         assertEquals(700, r.getInt("dist"));
         assertTrue(web.asked.get(0), web.asked.get(0).contains("/141.350000,43.070000;141.353000,43.066000?"));
         assertNull(Routes.read("{\"code\":\"NoRoute\"}"));

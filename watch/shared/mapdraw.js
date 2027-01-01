@@ -4,27 +4,32 @@
 import { pointAt } from './route.js'
 
 export const C = {
-  ground: 0x171c23, water: 0x1d4e74, park: 0x1f4a30,
+  // no blue but the route and water: on the real screen greyish blue roads looked just like the route
+  ground: 0x131313, water: 0x12405f, park: 0x1b4028,
   // big, middle, small, footpath, stream, railway
-  road: [0x8f8a72, 0x6d7683, 0x4f5864, 0x4c6656, 0x1d4e74, 0x8d6b9c],
+  road: [0xc4ae78, 0x8f8a80, 0x5c5954, 0x4f5f4a, 0x12405f, 0x7d5f86],
   route: 0x2f8cff, edge: 0xffffff, done: 0x59616c,
   text: 0xffffff, dim: 0xaab2bd, black: 0x000000,
   watch: 0x35d07f, phone: 0x55a8ff, warn: 0xffb020, bad: 0xff5a4f, line: 0x2b323c, turn: 0xffd60a,
 }
 const ROAD_M = [14, 9, 6, 3, 5, 2]
 const ROAD_MIN = [8, 6, 4, 2, 3, 3]
+const FAR_MIN = [5, 3, 2, 1, 3, 2]
+const FAR = 0.28 // below this many pixels per metre the map has bigger roads only
 const ORDER = [4, 3, 2, 1, 0, 5]
 const MAX_LINES = 240 // keeps a picture under about a third of a second
+const MOVING_LINES = 70 // while a finger drags the map
 
-export function makeView(L, { x, y, heading, scale, full, off }) {
+// (x, y) is drawn in the middle of the screen, `frac` of the way down the map
+export function makeView(L, { x, y, heading, scale, full, frac = 0.68 }) {
   const top = full ? 0 : L.top
   const a = (heading * Math.PI) / 180
   const cos = Math.cos(a)
   const sin = Math.sin(a)
   const cx = L.W / 2
-  const cy = Math.round(top + (L.bottom - top) * (off ? 0.4 : 0.68)) // off route: leave room to see the route behind you
+  const cy = Math.round(top + (L.bottom - top) * frac)
   return {
-    top, bottom: L.bottom, W: L.W, cx, cy, scale,
+    top, bottom: L.bottom, W: L.W, cx, cy, scale, heading,
     reach: Math.hypot(L.W / 2, Math.max(cy - top, L.bottom - cy)) / scale,
     to(px, py) {
       const dx = px - x
@@ -33,6 +38,12 @@ export function makeView(L, { x, y, heading, scale, full, off }) {
         x: Math.round(cx + (dx * cos - dy * sin) * scale),
         y: Math.round(cy - (dx * sin + dy * cos) * scale),
       }
+    },
+    // the other way round: metres for a place on the screen
+    back(sx, sy) {
+      const a1 = (sx - cx) / scale
+      const b1 = (cy - sy) / scale
+      return { x: x + a1 * cos + b1 * sin, y: y - a1 * sin + b1 * cos }
     },
     x, y,
   }
@@ -69,6 +80,21 @@ function cross(a, b, key, edge) {
   return { x: Math.round(a.x + (b.x - a.x) * t), y: Math.round(a.y + (b.y - a.y) * t) }
 }
 
+// leaves out points that are too close together to see
+function thin(pts, step) {
+  const out = []
+  pts.forEach((q, i) => {
+    const prev = out[out.length - 1]
+    if (prev && i + 1 < pts.length && Math.abs(q.x - prev.x) + Math.abs(q.y - prev.y) < step) return
+    out.push(q)
+  })
+  return out
+}
+const bends = (a, b, d) => {
+  const t = Math.abs(Math.atan2(b.y - a.y, b.x - a.x) - Math.atan2(d.y - b.y, d.x - b.x))
+  return Math.min(t, 2 * Math.PI - t) > 0.3
+}
+
 function strokeLine(c, v, pts, color, width, joints) {
   c.setPaint({ color, line_width: width })
   for (let i = 1; i < pts.length; i++) {
@@ -76,7 +102,7 @@ function strokeLine(c, v, pts, color, width, joints) {
     const b = pts[i]
     if (outside(v, a, b, width)) continue
     c.drawLine({ x1: a.x, y1: a.y, x2: b.x, y2: b.y, color, line_width: width })
-    if (joints && i + 1 < pts.length && b.y > v.top && b.y < v.bottom) {
+    if (joints && i + 1 < pts.length && b.y > v.top && b.y < v.bottom && bends(a, b, pts[i + 1])) {
       c.drawCircle({ center_x: b.x, center_y: b.y, radius: Math.round(width / 2), color })
     }
   }
@@ -125,18 +151,20 @@ function dots(c, v, here, to) {
   }
 }
 
+// moving = a finger is dragging the map, so draw only the main things
 // map: { roads: [{ c, p, box }], areas: [{ c: 'water'|'park', p, box }] }; nav may be null (map only)
-export function drawMap(c, v, { map, route, nav, here, weak, goal }) {
+export function drawMap(c, v, { map, route, nav, here, heading = v.heading, weak, goal, moving }) {
   fillBox(c, 0, v.top, v.W, v.bottom - v.top, C.ground)
   for (const a of map.areas) {
-    if (!near(a, v)) continue
+    if (moving || !near(a, v)) continue
     const poly = clip(project(a, v), v)
     if (poly.length > 2) c.drawPoly({ data_array: poly, color: C[a.c] })
   }
   const lines = [[], [], [], [], [], []]
   const count = [0, 0, 0, 0, 0, 0]
   for (const r of map.roads) {
-    if (r.c === 3 && v.scale < 0.9) continue
+    if (r.c === 3 && v.scale < 0.8) continue
+    if (moving && r.c > 1) continue
     if (!near(r, v)) continue
     const pts = project(r, v)
     let shown = 0
@@ -146,11 +174,16 @@ export function drawMap(c, v, { map, route, nav, here, weak, goal }) {
     count[r.c] += shown
   }
   // too much for one picture: first the footpaths go, then the small streets
-  const total = count.reduce((a, b) => a + b, 0)
-  if (total > MAX_LINES) lines[3] = []
-  if (total - count[3] > MAX_LINES && v.scale < 0.9) lines[2] = []
+  let total = count.reduce((a, b) => a + b, 0)
+  const far = v.scale < FAR
+  const most = moving ? MOVING_LINES : MAX_LINES
+  for (const cls of [3, 2, 5, 1]) {
+    if (total <= most || (cls !== 3 && v.scale >= 0.8 && !moving)) break
+    lines[cls] = []
+    total -= count[cls]
+  }
   for (const cls of ORDER) {
-    const width = Math.max(ROAD_MIN[cls], Math.round(ROAD_M[cls] * v.scale))
+    const width = Math.max(far ? FAR_MIN[cls] : ROAD_MIN[cls], Math.round(ROAD_M[cls] * v.scale))
     for (const pts of lines[cls]) strokeLine(c, v, pts, C.road[cls], width, false)
   }
 
@@ -158,13 +191,16 @@ export function drawMap(c, v, { map, route, nav, here, weak, goal }) {
     const part = (s0, s1) => {
       const a = pointAt(route, s0)
       const b = pointAt(route, s1)
-      return [a, ...route.xy.slice(a.seg + 1, b.seg + 1), b].map((p) => v.to(p.x, p.y))
+      return thin([a, ...route.xy.slice(a.seg + 1, b.seg + 1), b].map((p) => v.to(p.x, p.y)), 7)
     }
-    const w = Math.max(12, Math.round(8 * v.scale))
+    const w = Math.max(far ? 8 : 12, Math.round(8 * v.scale))
     const s = nav ? nav.s : 0
-    if (s > 1) strokeLine(c, v, part(Math.max(0, s - v.reach * 2), s), C.done, w - 2, true)
-    const ahead = part(s, Math.min(route.total, s + v.reach * 2.5))
-    strokeLine(c, v, ahead, C.edge, w + 6, true)
+    // how much of the route can be in the picture, also when its middle isn't you
+    const away = here ? Math.hypot(here.x - v.x, here.y - v.y) : 0
+    const span = away > v.reach / 2 || far ? route.total : v.reach * 2.5
+    if (s > 1) strokeLine(c, v, part(Math.max(0, s - span), s), C.done, w - 2, !far)
+    const ahead = part(s, Math.min(route.total, s + span))
+    if (!moving) strokeLine(c, v, ahead, C.edge, w + (far ? 4 : 6), !far)
     strokeLine(c, v, ahead, C.route, w, true)
     if (nav && nav.next.k !== 'END' && nav.next.k !== 'S') {
       const t = pointAt(route, nav.next.s)
@@ -184,28 +220,28 @@ export function drawMap(c, v, { map, route, nav, here, weak, goal }) {
     if (nav && nav.off) dots(c, v, here, pointAt(route, nav.s))
   } else if (goal && here) dots(c, v, here, goal)
 
-  // you: always the same place on screen
+  // you, pointing where you face
+  const q = here ? v.to(here.x, here.y) : { x: v.cx, y: v.cy }
+  if (q.x < -25 || q.x > v.W + 25 || q.y < v.top + 4 || q.y > v.bottom - 4) return
+  const a = ((heading - v.heading) * Math.PI) / 180
+  const P = (dx, dy) => ({ x: Math.round(q.x + dx * Math.cos(a) - dy * Math.sin(a)), y: Math.round(q.y + dx * Math.sin(a) + dy * Math.cos(a)) })
   const me = weak ? 0x8a939e : 0xffffff
-  c.drawCircle({ center_x: v.cx, center_y: v.cy, radius: 23, color: me })
-  c.drawCircle({ center_x: v.cx, center_y: v.cy, radius: 19, color: weak ? 0x59616c : 0x1668d8 })
-  c.drawPoly({
-    data_array: [
-      { x: v.cx, y: v.cy - 14 }, { x: v.cx + 10, y: v.cy + 10 }, { x: v.cx, y: v.cy + 4 }, { x: v.cx - 10, y: v.cy + 10 },
-    ],
-    color: me,
-  })
+  c.drawCircle({ center_x: q.x, center_y: q.y, radius: 23, color: me })
+  c.drawCircle({ center_x: q.x, center_y: q.y, radius: 19, color: weak ? 0x59616c : 0x1668d8 })
+  c.drawPoly({ data_array: [P(0, -14), P(10, 10), P(0, 4), P(-10, 10)], color: me })
 }
 
 // Up to three place names, where they don't cover you, each other or the zoom buttons.
-export function pickLabels(v, labels = []) {
+export function pickLabels(v, labels = [], here) {
   const out = []
+  const me = here ? v.to(here.x, here.y) : { x: v.cx, y: v.cy }
   for (const l of labels) {
     const q = v.to(l.x, l.y)
     const w = l.t.length * 22 + 6
     const box = { x: Math.round(q.x - w / 2), y: q.y - 14, w, h: 28 }
     if (box.x < 80 || box.x + w > v.W - 80 || box.y < v.top + 22 || box.y + 28 > v.bottom - 4) continue
     const hit = (o) => box.x < o.x + o.w && o.x < box.x + w && box.y < o.y + o.h && o.y < box.y + 28
-    if (hit({ x: v.cx - 26, y: v.cy - 26, w: 52, h: 52 }) || out.some(hit)) continue
+    if (hit({ x: me.x - 26, y: me.y - 26, w: 52, h: 52 }) || out.some(hit)) continue
     out.push({ ...box, text: l.t })
     if (out.length === 3) break
   }
@@ -242,6 +278,10 @@ export function drawArrow(c, kind, x, y, size, color) {
   } else if (kind === 'U') {
     line([P(5, 10), P(5, -6), P(-5, -6), P(-5, 3)])
     head([-5, 3.5], 180)
+  } else if (kind === 'O') {
+    c.drawCircle({ center_x: P(0, -2).x, center_y: P(0, -2).y, radius: Math.round(7.5 * u), color })
+    c.drawCircle({ center_x: P(0, -2).x, center_y: P(0, -2).y, radius: Math.round(4 * u), color: C.black })
+    line([P(0, 11), P(0, 5)])
   } else if (kind === 'END') {
     c.drawPoly({ data_array: [P(0, 10), P(-6, -1), P(6, -1)], color })
     c.drawCircle({ center_x: P(0, -3).x, center_y: P(0, -3).y, radius: Math.round(7 * u), color })

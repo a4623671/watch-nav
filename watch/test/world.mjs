@@ -15,8 +15,9 @@ export function fakeCanvas() {
 
 // the sample streets, cut into cells the way the phone app sends them
 function sampleCell(key) {
-  const [cx, cy] = key.split('_').map(Number)
-  const N = 65536
+  const n = key.split('_').map(Number)
+  const [z, cx, cy] = n.length === 3 ? n : [16, ...n]
+  const N = 2 ** z
   const lon = (x) => (x / N) * 360 - 180
   const lat = (y) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / N))) * 180) / Math.PI
   const a = frame.toLocal(lat(cy), lon(cx))
@@ -36,7 +37,7 @@ function sampleCell(key) {
     return out
   }
   return {
-    r: map.roads.filter(hit).map((r) => enc(r, r.c)),
+    r: map.roads.filter(hit).filter((r) => z === 16 || r.c < 2).map((r) => enc(r, r.c)),
     a: map.areas.filter(hit).map((r) => enc(r, r.c === 'water' ? 0 : 1)),
     l: map.labels.filter((l) => l.x >= a.x && l.x < b.x && l.y <= a.y && l.y > b.y).map((l) => [l.t, Math.round(((l.x - a.x) / (b.x - a.x)) * 1024), Math.round(((l.y - a.y) / (b.y - a.y)) * 1024)]),
   }
@@ -49,7 +50,7 @@ export function createWorld({ shape = 'round', store = new Map(), t = new Date(2
     t,
     store, calls: [], buzz: [], gpsOn: false, awake: false, micOk: true, recorded: new Uint8Array(4000).fill(7),
     phone: {
-      on: true, paired: true, gpsFix: null, rev: 1,
+      on: true, paired: true, gpsFix: null, rev: 1, v: 2,
       places: [{ id: 1, ...DEST, note: '剛從手機送來', fresh: true }, { id: 2, name: '飯店', note: '常用地點', lat: 43.06, lon: 141.35 }],
       route: packet, find: null, parts: 0,
     },
@@ -59,9 +60,9 @@ export function createWorld({ shape = 'round', store = new Map(), t = new Date(2
   }
   async function answer(path, body) {
     const p = w.phone
-    if (path.startsWith('/sync')) return { rev: p.rev, gps: path.endsWith('gps=1') && p.gpsFix ? { ...p.gpsFix, acc: 8, age: 200 } : null }
+    if (path.startsWith('/sync')) return { v: p.v, rev: p.rev, gps: path.endsWith('gps=1') && p.gpsFix ? { ...p.gpsFix, acc: 8, age: 200 } : null }
     if (path === '/places') return { places: p.places }
-    if (path === '/route') return p.route ? JSON.parse(JSON.stringify(p.route)) : { err: 'none' }
+    if (path === '/route') return p.route ? { ...JSON.parse(JSON.stringify(p.route)), way: body.way } : { err: p.noRoute || 'NONE' }
     if (path.startsWith('/map?k=')) return sampleCell(path.slice(7))
     if (path === '/voice') { p.parts++; return { ok: true } }
     if (path === '/voice/find') return p.find
@@ -95,19 +96,22 @@ export function createWorld({ shape = 'round', store = new Map(), t = new Date(2
     for (let end = w.t + ms; w.t < end;) { w.t += 250; if (each) each(w.t); w.app.tick(); await settle() }
   }
   w.tap = async (x, y) => { w.app.tap(x, y); await settle(); await settle() }
+  w.pan = async (dx, dy, steps = 8) => {
+    for (let i = 0; i < steps; i++) { w.t += 40; w.app.drag(dx / steps, dy / steps, i === steps - 1); await settle() }
+  }
   w.says = () => Object.values(w.texts).map((t) => t.text).join(' | ')
   const route = prepareRoute(packet, frame)
   w.at = (s, dx = 0, dy = 0) => { const p = pointAt(route, s); return geoAt(p.x + dx, p.y + dy) }
   w.route = route
   // walk along the route at 1.3 m/s; who: which receivers can see the sky
-  w.walk = async (from, to, { watch = true, phone = false, dx = 0, dy = 0 } = {}) => {
+  w.walk = async (from, to, { watch = true, phone = false, dx = 0, dy = 0, speed = 1.3 } = {}) => {
     const t0 = w.t
     let last = -1
-    await w.pass(((to - from) / 1.3) * 1000, (t) => {
+    await w.pass(((to - from) / speed) * 1000, (t) => {
       const sec = Math.floor((t - t0) / 1000)
       if (sec === last) return
       last = sec
-      const g = w.at(from + sec * 1.3, dx, dy)
+      const g = w.at(from + sec * speed, dx, dy)
       if (watch && w.gpsOn) w.app.watchFix(g.lat, g.lon)
       w.phone.gpsFix = phone ? g : null
     })

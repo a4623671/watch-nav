@@ -55,8 +55,38 @@ public final class Routes {
             pts.put(new JSONArray().put(lat).put(lon));
         }
         if (pts.length() < 2) return null;
-        return new JSONObject().put("pts", pts).put("steps", turns(pts))
-            .put("dist", Math.round(route.getDouble("distance"))).put("time", Math.round(route.getDouble("duration")));
+        return light(new JSONObject().put("pts", pts).put("steps", turns(pts)).put("way", "walk")
+            .put("dist", Math.round(route.getDouble("distance"))).put("time", Math.round(route.getDouble("duration"))));
+    }
+
+    /** Leaves out points that lie on a straight line (within 2 m), so a long route travels to the watch quickly. */
+    static JSONObject light(JSONObject way) throws JSONException {
+        JSONArray pts = way.getJSONArray("pts");
+        JSONArray steps = way.getJSONArray("steps");
+        int n = pts.length();
+        int[] dm = new int[2 * n]; // decimetres from the start
+        double lat0 = pts.getJSONArray(0).getDouble(0);
+        double lon0 = pts.getJSONArray(0).getDouble(1);
+        for (int i = 0; i < n; i++) {
+            dm[2 * i] = (int) Math.round((pts.getJSONArray(i).getDouble(1) - lon0) * 1113200 * Math.cos(Math.toRadians(lat0)));
+            dm[2 * i + 1] = (int) Math.round((pts.getJSONArray(i).getDouble(0) - lat0) * 1113200);
+        }
+        boolean[] keep = new boolean[n];
+        int from = 0;
+        for (int k = 0; k <= steps.length(); k++) { // piece by piece, so every turn keeps its own point
+            int to = k < steps.length() ? steps.getJSONObject(k).getInt("i") : n - 1;
+            if (to < from) continue;
+            MapTile.keep(java.util.Arrays.copyOfRange(dm, 2 * from, 2 * to + 2), 20, keep, from);
+            from = to;
+        }
+        int[] now = new int[n];
+        JSONArray less = new JSONArray();
+        for (int i = 0; i < n; i++) {
+            now[i] = less.length();
+            if (keep[i]) less.put(pts.getJSONArray(i));
+        }
+        for (int k = 0; k < steps.length(); k++) steps.getJSONObject(k).put("i", now[steps.getJSONObject(k).getInt("i")]);
+        return way.put("pts", less);
     }
 
     private static final double LOOK = 28; // metres before and after a corner that decide its direction

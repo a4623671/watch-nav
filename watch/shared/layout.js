@@ -39,7 +39,8 @@ export function hitRows(L, x, y, split) {
 // What a tap at (x, y) means on the map screen.
 export function hitMap(L, x, y, full) {
   const mapTop = full ? 0 : L.top
-  if (y >= L.bottom) return 'source'
+  if (y >= L.bottom) return 'bottom'
+  if (y < mapTop) return 'top'
   if (y > mapTop && Math.abs(y - L.minus.y) < 75) {
     if (x < 100) return 'out'
     if (x > L.W - 100) return 'in'

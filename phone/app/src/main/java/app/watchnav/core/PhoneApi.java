@@ -38,7 +38,11 @@ public final class PhoneApi {
     private static final Answer BAD = new Answer(400, "{\"err\":\"BAD\"}");
 
     private final Book book;
+    /** The watch asks for an update when this is older than it needs. */
+    static final int VERSION = 2;
+
     private final Routes routes;
+    private final Ride ride;
     private final MapStore maps;
     private final Voice voice;
     private final Gps gps;
@@ -46,9 +50,10 @@ public final class PhoneApi {
     private final Pairing pairing;
     private volatile long lastAsked;
 
-    public PhoneApi(Book book, Routes routes, MapStore maps, Voice voice, Gps gps, Key key, Pairing pairing) {
+    public PhoneApi(Book book, Routes routes, Ride ride, MapStore maps, Voice voice, Gps gps, Key key, Pairing pairing) {
         this.book = book;
         this.routes = routes;
+        this.ride = ride;
         this.maps = maps;
         this.voice = voice;
         this.gps = gps;
@@ -88,7 +93,7 @@ public final class PhoneApi {
                 boolean want = query.equals("gps=1");
                 gps.want(want);
                 double[] at = want ? gps.last() : null;
-                JSONObject out = new JSONObject().put("rev", book.rev());
+                JSONObject out = new JSONObject().put("v", VERSION).put("rev", book.rev());
                 if (at != null) out.put("gps", new JSONObject().put("lat", at[0]).put("lon", at[1]).put("acc", Math.round(at[2])).put("age", Math.round(at[3])));
                 return out;
             }
@@ -97,10 +102,17 @@ public final class PhoneApi {
             case "/route": {
                 JSONArray a = in.getJSONArray("from");
                 JSONArray b = in.getJSONArray("to");
-                JSONObject way = routes.find(a.getDouble(0), a.getDouble(1), b.getDouble(0), b.getDouble(1));
+                boolean riding = in.optString("way").equals("ride");
+                JSONObject way;
+                try {
+                    way = riding ? ride.find(a.getDouble(0), a.getDouble(1), b.getDouble(0), b.getDouble(1), in.optDouble("heading", Double.NaN))
+                        : routes.find(a.getDouble(0), a.getDouble(1), b.getDouble(0), b.getDouble(1));
+                } catch (Ride.Unsafe e) {
+                    return new JSONObject().put("err", "UNSAFE");
+                }
                 book.used(new Place(in.optString("name", "目的地"), "", b.getDouble(0), b.getDouble(1)));
                 if (way == null) return new JSONObject().put("err", "NONE");
-                Routes.nameTurns(way, maps);
+                if (!riding) Routes.nameTurns(way, maps);
                 return way;
             }
             case "/map":

@@ -12,6 +12,7 @@ import { awake } from '../utils/screen.js'
 const { width, height } = getDeviceInfo()
 const TICK_MS = 300
 const TAP_SLOP = 30
+const DRAG_FROM = 16
 
 Page(
   BasePage({
@@ -37,17 +38,32 @@ Page(
         awake,
       })
 
-      // A tap is a press and release in about the same place; anything longer is a swipe.
+      // A tap is a press and release in about the same place; anything longer moves the
+      // full-screen map, and is a swipe everywhere else.
       let down = null
-      this.canvas.addEventListener(event.CLICK_DOWN, (e) => { down = e })
+      let last = null // while dragging: where the finger was
+      const far = (a, b, d) => Math.abs(a.x - b.x) > d || Math.abs(a.y - b.y) > d
+      const at = (e) => ({ x: e.x, y: e.y })
+      this.canvas.addEventListener(event.CLICK_DOWN, (e) => { down = at(e); last = null })
+      this.canvas.addEventListener(event.MOVE, (e) => {
+        if (!down) down = at(e)
+        if (!last && !(this.nav.draggable && far(e, down, DRAG_FROM))) return
+        const from = last || down
+        last = at(e)
+        this.nav.drag(e.x - from.x, e.y - from.y, false)
+      })
       this.canvas.addEventListener(event.CLICK_UP, (e) => {
-        const from = down || e
+        const from = last || down || e
+        const dragged = last || (this.nav.draggable && far(e, from, TAP_SLOP)) // also when no MOVE ever came
+        const swiped = far(e, down || e, TAP_SLOP)
         down = null
-        if (Math.abs(e.x - from.x) > TAP_SLOP || Math.abs(e.y - from.y) > TAP_SLOP) return
-        this.nav.tap(e.x, e.y)
+        last = null
+        if (dragged) this.nav.drag(e.x - from.x, e.y - from.y, true)
+        else if (!swiped) this.nav.tap(e.x, e.y)
       })
       onGesture({
         callback: (g) => {
+          if (this.nav.draggable) return true // the finger is moving the map, not leaving it
           if (g === GESTURE_RIGHT) return this.nav.back()
           if (g === GESTURE_UP || g === GESTURE_DOWN) { this.nav.swipe(g === GESTURE_UP); return true }
           return false
@@ -60,7 +76,7 @@ Page(
     },
 
     askPhone(path, body) {
-      return this.request({ method: 'PHONE', params: { path, body } }, { timeout: 25000 }).then((r) => {
+      return this.request({ method: 'PHONE', params: { path, body } }, { timeout: 42000 }).then((r) => {
         if (r && r.ok) return r.data
         throw { code: (r && r.code) || 'PHONE' }
       })

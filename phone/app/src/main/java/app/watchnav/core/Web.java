@@ -32,7 +32,7 @@ public interface Web {
     Reply ask(String url, Map<String, String> headers, byte[] body) throws IOException;
 
     /** The services we use ask every app to say who it is. */
-    String AGENT = "WatchNav/1.0 (personal Amazfit navigation app)";
+    String AGENT = "WatchNav/1.1 (personal Amazfit navigation app)";
 
     Web REAL = (url, headers, body) -> {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();

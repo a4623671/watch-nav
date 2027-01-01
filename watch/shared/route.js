@@ -14,6 +14,8 @@ export const KIND_TEXT = {
   X: '過馬路',
   UP: '上樓梯',
   DOWN: '下樓梯',
+  O: '進圓環',
+  F: '搭渡輪',
   END: '抵達',
 }
 
@@ -22,7 +24,7 @@ export function prepareRoute(packet, frame = makeFrame(packet.pts[0][0], packet.
   const cum = [0]
   for (let i = 1; i < xy.length; i++) cum.push(cum[i - 1] + dist(xy[i - 1], xy[i]))
   const steps = packet.steps.map((s) => ({ ...s, s: cum[s.i] }))
-  return { frame, xy, cum, steps, total: cum[cum.length - 1], time: packet.time, packet }
+  return { frame, xy, cum, steps, total: cum[cum.length - 1], time: packet.time, way: packet.way === 'ride' ? 'ride' : 'walk', packet }
 }
 
 export function pointAt(route, s) {
@@ -59,15 +61,17 @@ export function snap(route, p, lastS) {
   return best
 }
 
-const SOON_M = 40
-const NOW_M = 12
-const ARRIVE_M = 15
-const OFF_M = 30
+// In metres. At 45 km/h a scooter covers 200 m in 16 seconds and 50 m in 4.
+export const PACE = {
+  walk: { soon: 40, now: 12, arrive: 15, off: 30 },
+  ride: { soon: 200, now: 50, arrive: 30, off: 45 },
+}
 const OFF_FIXES = 3
 
-// Follows a walker along a route. Call with every position; `cue` is set once
+// Follows a walker or a rider along a route. Call with every position; `cue` is set once
 // per event: soon, now, off, back, arrive.
 export function createNav(route) {
+  const pace = PACE[route.way]
   let s = null
   let offCount = 0
   let off = false
@@ -79,7 +83,7 @@ export function createNav(route) {
     update(pos) {
       const p = route.frame.toLocal(pos.lat, pos.lon)
       const hit = snap(route, p, s)
-      offCount = hit.d > OFF_M ? offCount + 1 : 0
+      offCount = hit.d > pace.off ? offCount + 1 : 0
       const wasOff = off
       off = offCount >= OFF_FIXES
       if (!offCount) s = s === null || hit.s > s - 20 || wasOff ? hit.s : s
@@ -94,11 +98,11 @@ export function createNav(route) {
       let cue = null
       if (off && !wasOff) cue = 'off'
       else if (wasOff && !off) cue = 'back'
-      else if (!off && !arrived && remaining < ARRIVE_M) {
+      else if (!off && !arrived && remaining < pace.arrive) {
         arrived = true
         cue = 'arrive'
       } else if (!off && !arrived && next.k !== 'S' && next.k !== 'END') {
-        const stage = toNext <= NOW_M ? 'now' : toNext <= SOON_M ? 'soon' : null
+        const stage = toNext <= pace.now ? 'now' : toNext <= pace.soon ? 'soon' : null
         if (stage && told[k] !== 'now' && told[k] !== stage) {
           told[k] = stage
           cue = stage
@@ -107,7 +111,7 @@ export function createNav(route) {
       return {
         s, p, off, arrived, offBy: hit.d, next, toNext, remaining, cue,
         secsLeft: route.total ? (route.time * remaining) / route.total : 0,
-        soon: !off && !arrived && toNext <= SOON_M && next.k !== 'END',
+        soon: !off && !arrived && toNext <= pace.soon && next.k !== 'END',
       }
     },
   }

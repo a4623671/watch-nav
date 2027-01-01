@@ -5,7 +5,7 @@ export const getDeviceInfo = () => ({ width: world().width, height: world().heig
 
 export const widget = { CANVAS: 'CANVAS', TEXT: 'TEXT' }
 export const align = { LEFT: 'left', CENTER_H: 'center', CENTER_V: 'middle' }
-export const event = { CLICK_DOWN: 'down', CLICK_UP: 'up' }
+export const event = { CLICK_DOWN: 'down', CLICK_UP: 'up', MOVE: 'move' }
 export const prop = { MORE: 'MORE' }
 export const text_style = { NONE: 'none' }
 export const setStatusBarVisible = () => {}

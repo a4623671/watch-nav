@@ -5,12 +5,12 @@
     "appName": "手錶導航",
     "appType": "app",
     "version": {
-      "code": 1,
-      "name": "1.0.0"
+      "code": 2,
+      "name": "1.1.0"
     },
     "icon": "icon.png",
     "vender": "personal",
-    "description": "走路導航，錶上看即時地圖。GPS 可以用手錶或手機的。要搭配手機 App。"
+    "description": "走路和機車導航，錶上看即時地圖。GPS 可以用手錶或手機的。要搭配手機 App。"
   },
   "permissions": [
     "data:os.device.info",

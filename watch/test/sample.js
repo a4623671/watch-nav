@@ -31,3 +31,10 @@ export const packet = {
   dist: 708, time: 540,
 }
 export const geoAt = (x, y) => frame.toGeo(x, y)
+
+// a made-up winding road of about 14 km
+export function longRoute() {
+  const pts = []
+  for (let i = 0; i <= 700; i++) { const g = frame.toGeo(Math.sin(i / 25) * 400 + i * 4, -i * 18); pts.push([g.lat, g.lon]) }
+  return { pts, steps: [{ i: 300, k: 'R', name: '測試路' }, { i: 700, k: 'END', name: '' }], dist: 14000, time: 1900 }
+}

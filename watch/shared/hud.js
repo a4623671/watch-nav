@@ -42,7 +42,7 @@ export function drawHud(c, L, st) {
   const put = (id, box, text, color = C.text, align = 'center') => { texts[id] = { ...box, text, color, align } }
   const weak = gps.state !== 'ok'
 
-  if (!st.full) {
+  if (!st.full || st.peek) {
     fillBox(c, 0, 0, L.W, L.top, C.black)
     const T = L.turn
     const wide = { x: L.street.x, y: T.y - 36, w: L.street.w, h: 72, size: 42 }
@@ -63,6 +63,9 @@ export function drawHud(c, L, st) {
       if (!st.dest) {
         put('big', wide, '附近地圖')
         put('small', L.street, st.noPhone ? '手機沒連線' : st.loading ? '地圖下載中' : '', C.dim)
+      } else if (st.plan === 'unsafe') {
+        put('big', wide, '沒有機車路線', C.warn)
+        put('small', L.street, '避不開國道或快速道路')
       } else if (st.plan === 'finding') {
         put('big', wide, '正在找路')
         put('small', L.street, st.dest, C.dim)
@@ -95,6 +98,12 @@ export function drawHud(c, L, st) {
 
   // bottom: what is left, and the GPS switch. The whole panel is one button.
   fillBox(c, 0, L.bottom, L.W, L.H - L.bottom, C.black)
+  if (st.look) {
+    const w = Math.min(270, L.W - 60)
+    roundBox(c, Math.round((L.W - w) / 2), L.bottom + 10, w, 60, C.phone)
+    put('end', { x: Math.round((L.W - w) / 2), y: L.bottom + 10, w, h: 60, size: 32 }, '回到我的位置', C.black)
+    return texts
+  }
   if (st.toast) put('rest', L.rest, st.toast, C.warn)
   else if (nav && !nav.arrived) {
     const [n, unit] = formatDist(nav.remaining)

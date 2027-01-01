@@ -31,6 +31,37 @@ export function drawMic(c, x, y, size, color) {
   fillBox(c, x - P(3.6), y + P(8.4), P(7.2), P(1.6), color)
 }
 
+// someone walking, facing right; (x, y) = the middle, size = half the height
+export function drawWalker(c, x, y, size, color) {
+  const u = size / 10
+  const w = Math.max(4, Math.round(2.4 * u))
+  const P = (a) => ({ x: Math.round(x + a[0] * u), y: Math.round(y + a[1] * u) })
+  c.drawCircle({ center_x: P([0.6, -8]).x, center_y: P([0.6, -8]).y, radius: Math.round(2.2 * u), color })
+  lines(c, [[[0.4, -4.6], [-0.4, 2]], [[-0.4, 2], [3, 5], [3.4, 9.6]], [[-0.4, 2], [-1.6, 6], [-4.4, 9.4]], [[0.4, -4.2], [3.2, -0.8], [5.4, -0.4]], [[0.4, -4.2], [-3.2, -2], [-4, 1]]], P, w, color)
+}
+
+// a scooter, facing right
+export function drawScooter(c, x, y, size, color) {
+  const u = size / 10
+  const w = Math.max(4, Math.round(2.4 * u))
+  const P = (a) => ({ x: Math.round(x + a[0] * u), y: Math.round(y + a[1] * u) })
+  for (const wheel of [[-6.6, 6], [7, 6]]) {
+    c.drawCircle({ center_x: P(wheel).x, center_y: P(wheel).y, radius: Math.round(3.4 * u), color })
+    c.drawCircle({ center_x: P(wheel).x, center_y: P(wheel).y, radius: Math.round(1.4 * u), color: CARD })
+  }
+  lines(c, [[[-6.6, 2.4], [-2.4, 3.6], [1.6, 3.6], [4, -6], [1.6, -7.4]], [[4.4, -4], [7, 5]], [[-9.4, -1.6], [-2.6, -1.6], [-2.4, 3.2]]], P, w, color)
+}
+function lines(c, paths, P, w, color) {
+  c.setPaint({ color, line_width: w })
+  for (const path of paths) {
+    const pts = path.map(P)
+    for (let i = 1; i < pts.length; i++) {
+      c.drawLine({ x1: pts[i - 1].x, y1: pts[i - 1].y, x2: pts[i].x, y2: pts[i].y, color, line_width: w })
+      c.drawCircle({ center_x: pts[i].x, center_y: pts[i].y, radius: Math.round(w / 2), color })
+    }
+  }
+}
+
 // shorten so it fits the row; CJK letters take a full size, others about half
 export function fit(text, size, width) {
   let w = 0
@@ -126,5 +157,40 @@ export function drawNotice(c, L, { head, lines, color = C.warn, main, second }) 
   card(c, R.x + 30, y, R.w - 60, R.h, BLUE)
   texts.row2 = { x: R.x + 30, y: y + 20, w: R.w - 60, h: 44, size: R.size, text: main, color: C.text, align: 'center' }
   if (second) bottomButton(c, L, texts, second, 0xaab2bd)
+  return texts
+}
+
+const WAYS = { walk: ['走路', drawWalker], ride: ['機車', drawScooter] }
+function wayRow(c, L, texts, i, way, { name, note, bright }) {
+  const R = L.row
+  const y = R.y + i * (R.h + R.gap)
+  card(c, R.x, y, R.w, R.h, bright ? BLUE : CARD)
+  WAYS[way][1](c, R.x + 62, y + R.h / 2, 26, bright ? SOFT : C.text)
+  const box = { x: R.x + 122, w: R.w - 136, align: 'left' }
+  texts[`row${i}`] = { ...box, y: y + (note ? 6 : 20), h: 44, size: R.size, text: name || WAYS[way][0], color: C.text }
+  if (note) texts[`note${i}`] = { ...box, y: y + 48, h: 30, size: 23, text: note, color: bright ? SOFT : C.dim }
+}
+
+// Before every trip: how are you going? The one used last is the bright one.
+export function drawWays(c, L, { dest, last }) {
+  const texts = {}
+  fillBox(c, 0, 0, L.W, L.H, C.black)
+  texts.title = title(L, fit(dest, L.title.size, L.title.w))
+  wayRow(c, L, texts, 0, 'walk', { bright: last === 'walk', note: last === 'walk' ? '上次用這個' : '' })
+  wayRow(c, L, texts, 1, 'ride', { bright: last === 'ride', note: last === 'ride' ? '上次用這個' : '不走國道、快速道路' })
+  bottomButton(c, L, texts, '返回', 0xaab2bd)
+  return texts
+}
+
+// Leave the map? Or go on in the other way. way = null when only looking at the map.
+export function drawLeave(c, L, { way }) {
+  const texts = {}
+  fillBox(c, 0, 0, L.W, L.H, C.black)
+  const R = L.row
+  texts.title = title(L, way ? '結束導航？' : '離開地圖？')
+  card(c, R.x, R.y, R.w, R.h, BLUE)
+  texts.row0 = { x: R.x, y: R.y + 20, w: R.w, h: 44, size: R.size, text: '繼續看地圖', color: C.text, align: 'center' }
+  if (way) wayRow(c, L, texts, 1, way === 'ride' ? 'walk' : 'ride', { name: way === 'ride' ? '改成走路' : '改成機車', note: '重新找路' })
+  bottomButton(c, L, texts, way ? '結束' : '離開', 0xaab2bd)
   return texts
 }

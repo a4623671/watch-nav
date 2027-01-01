@@ -1,32 +1,40 @@
-// The map comes in squares ("cells", web-map zoom 16, about 450 m in Sapporo and
-// 550 m in Taipei). The watch keeps them in files, so a route that was loaded
-// once still shows its map when the phone is gone.
+// The map comes in squares ("cells"). Close up they are web-map zoom 16, about
+// 450 m in Sapporo and 550 m in Taipei; zoomed out we use zoom 13 and 10 with only
+// the bigger roads. The watch keeps them in files, so a route that was loaded once
+// still shows its map when the phone is gone.
 import { prepareShapes } from './mapdraw.js'
 
-const N = 65536
+export const CLOSE = 16
 export const UNITS = 1024 // positions inside a cell are 0..1024
 const KEEP = 240 // cells kept on the watch
 const RETRY_MS = 5000
+const READ_MS = 60 // reading stored squares may take this long per call
 const AREA = ['water', 'park']
 
-export const cellOf = (lat, lon) => {
+export const levelFor = (scale) => (scale >= 0.28 ? 16 : scale >= 0.09 ? 13 : 10)
+
+export const cellOf = (lat, lon, z = CLOSE) => {
   const r = (lat * Math.PI) / 180
+  const N = 2 ** z
   return [
     Math.floor(((lon + 180) / 360) * N),
     Math.floor(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * N),
   ]
 }
-const corner = (x, y) => ({
-  lon: (x / N) * 360 - 180,
-  lat: (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / N))) * 180) / Math.PI,
+const corner = (x, y, z) => ({
+  lon: (x / 2 ** z) * 360 - 180,
+  lat: (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI,
 })
-const keyOf = (x, y) => `${x}_${y}`
+const keyOf = (x, y, z = CLOSE) => (z === CLOSE ? `${x}_${y}` : `${z}_${x}_${y}`)
+const NINE = [[0, 0], [0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]]
+const nine = (lat, lon, z) => { const [x, y] = cellOf(lat, lon, z); return NINE.map(([dx, dy]) => keyOf(x + dx, y + dy, z)) }
 
 // cell from the phone: { r: [[class, x, y, dx, dy...]], a: [[kind, x, y, dx, dy...]], l: [[name, x, y]] }
 export function decodeCell(key, cell, frame) {
-  const [x, y] = key.split('_').map(Number)
-  const a = corner(x, y)
-  const b = corner(x + 1, y + 1)
+  const n = key.split('_').map(Number)
+  const [z, x, y] = n.length === 3 ? n : [CLOSE, ...n]
+  const a = corner(x, y, z)
+  const b = corner(x + 1, y + 1, z)
   const p = frame.toLocal(a.lat, a.lon)
   const q = frame.toLocal(b.lat, b.lon)
   const sx = (q.x - p.x) / UNITS
@@ -80,26 +88,25 @@ export function createCells({ files, phone, clock, onChange }) {
     get map() { return map },
     get waiting() { return corridor.length },
     has: (key) => index.includes(key),
-    // call with every position; reads files at once, asks the phone for the rest
-    move(lat, lon, newFrame) {
+    // call often with the middle of the picture; reads files at once, asks the phone for the rest
+    move(lat, lon, newFrame, z = CLOSE) {
       if (newFrame !== frame) { frame = newFrame; loaded.clear() }
-      const [x, y] = cellOf(lat, lon)
-      around = []
-      for (const [dx, dy] of [[0, 0], [0, -1], [1, 0], [0, 1], [-1, 0], [1, -1], [1, 1], [-1, 1], [-1, -1]]) around.push(keyOf(x + dx, y + dy))
+      around = nine(lat, lon, z)
       let changed = false
       for (const k of [...loaded.keys()]) if (!around.includes(k)) { loaded.delete(k); changed = true }
-      // one file per call keeps every step short
-      const next = around.find((k) => !loaded.has(k) && index.includes(k))
-      if (next) {
-        const cell = files.read(`c_${next}`)
-        if (cell) { loaded.set(next, decodeCell(next, cell, frame)); changed = true } else index = index.filter((k) => k !== next)
+      const from = clock()
+      for (const k of around) {
+        if (loaded.has(k) || !index.includes(k)) continue
+        const cell = files.read(`c_${k}`)
+        if (cell) { loaded.set(k, decodeCell(k, cell, frame)); changed = true } else index = index.filter((i) => i !== k)
+        if (clock() - from > READ_MS) break // the rest next time, so every step stays short
       }
       if (changed) rebuild()
       this.fetchNext()
     },
-    // remember the whole way, so the phone can go away
-    along(route) {
-      const keys = new Set()
+    // remember the whole way, so the phone can go away; `middle` and `z` are for the picture of the whole way
+    along(route, middle, z) {
+      const keys = new Set(middle && z !== CLOSE ? nine(middle.lat, middle.lon, z) : [])
       for (let s = 0; s <= route.total; s += 120) {
         let i = 0
         while (i < route.cum.length - 2 && route.cum[i + 1] < s) i++
